@@ -1,0 +1,91 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { ALL_MODELS, MODEL_SIZE_TIER, model } from '../src/data/models';
+import { deriveConstants } from '../src/core/model';
+import { evaluate } from '../src/core/metrics';
+import { gpu } from '../src/data/gpus/nvidia';
+
+// Pinned official config snapshots; tests run offline, without model weights.
+type ConfigSources = Record<string, { repo: string; revision: string; repositoryCreatedAt: string; checkpointParameters?: number; config: Record<string, unknown> }>;
+const recentSources: ConfigSources = JSON.parse(readFileSync(new URL('./fixtures/recent-model-configs.json', import.meta.url), 'utf8'));
+const marketSources: ConfigSources = JSON.parse(readFileSync(new URL('./fixtures/qianwen-market-configs.json', import.meta.url), 'utf8'));
+const sources = { ...recentSources, ...marketSources };
+
+describe('verified model catalog', () => {
+  it.each(Object.entries(sources))('%s matches its official config and evaluates', (id, source) => {
+    const m = model(id);
+    const c = source.config;
+    if (id in recentSources) expect(recentSources[id]!.repositoryCreatedAt >= '2026-05-01').toBe(true);
+    expect(source.repositoryCreatedAt < '2026-11-09').toBe(true);
+    expect(source.revision).toMatch(/^[a-f0-9]{40}$/);
+    expect(m.hf).toBe(`https://huggingface.co/${source.repo}`);
+    expect(m.layers).toBe(c.num_hidden_layers ?? (c.num_layers ? Number(c.num_layers) * 2 : (c.layers_block_type as string[]).length));
+    expect(m.hiddenSize).toBe(c.hidden_size);
+    expect(m.qHeads).toBe(c.num_attention_heads);
+    expect(m.kvHeads).toBe(c.num_key_value_heads ?? c.num_attention_groups ?? c.num_attention_heads);
+    expect(m.headDim).toBe(c.qk_head_dim || c.head_dim || (c.qk_nope_head_dim ? Number(c.qk_nope_head_dim) + Number(c.qk_rope_head_dim) : Number(c.hidden_size) / Number(c.num_attention_heads)));
+    expect(m.maxCtx).toBe(id === 'lfm2_5_230m' ? 32768 : c.max_position_embeddings);
+    if (m.moe) {
+      expect(m.moe.experts).toBe(Number(c.n_routed_experts ?? c.num_experts ?? c.num_local_experts ?? c.moe_num_experts) + Number(c.zero_expert_num ?? 0));
+      expect(m.moe.expertsPerToken).toBe(c.num_experts_per_tok ?? c.num_experts_per_token ?? c.moe_top_k ?? c.moe_topk ?? (c.block_configs as { num_experts_per_tok?: number }[]).find((b) => b.num_experts_per_tok)?.num_experts_per_tok);
+    }
+    const types = (c.layer_types ?? []) as string[];
+    if (types.some((t) => ['linear_attention', 'conv', 'mlp'].includes(t))) {
+      expect(m.linearAttentionLayers).toBe(types.slice(0, m.layers).filter((t) => ['linear_attention', 'conv', 'mlp'].includes(t)).length);
+    } else if (c.linear_attn_config) {
+      expect(m.linearAttentionLayers).toBe((c.linear_attn_config as { kda_layers: number[] }).kda_layers.length);
+    }
+    if (c.layer_group_size) {
+      expect(m.linearAttentionLayers).toBe(m.layers - m.layers / Number(c.layer_group_size));
+    }
+    if (c.gqa_layers) expect(m.linearAttentionLayers).toBe(m.layers - (c.gqa_layers as number[]).length);
+    if (c.layers_block_type) {
+      const blocks = c.layers_block_type as string[];
+      expect(m.linearAttentionLayers).toBe(blocks.filter((t) => t === 'moe').length);
+      expect(m.mambaRatio).toBe(blocks.filter((t) => t === 'mamba').length / m.layers);
+    }
+    if (types.includes('sliding_attention')) {
+      expect(m.localLayers).toBe(types.slice(0, m.layers).filter((t) => t === 'sliding_attention').length);
+    } else if (c.hybrid_layer_pattern) {
+      expect(m.localLayers).toBe((c.hybrid_layer_pattern as number[]).filter((v) => v === 1).length);
+    }
+    const derived = deriveConstants(m, 'bf16', 'bf16');
+    if (source.checkpointParameters) expect(derived.wBytesTotal).toBeCloseTo(source.checkpointParameters * 2, -1);
+    if (c.kv_lora_rank) {
+      const growingLayers = m.layers - (m.linearAttentionLayers ?? 0);
+      expect(derived.kv.totalBytes(1024)).toBe(
+        growingLayers * (Number(c.kv_lora_rank) + Number(c.qk_rope_head_dim)) * 2 * 1024,
+      );
+    }
+    expect(evaluate({ model: m, gpu: gpu('h100_sxm'), gpusPerNode: 8, interNodeBwGbps: 50,
+      workload: { batchSize: 1, inputLen: 1024, outputLen: 128 },
+      weightQuant: 'bf16', kvQuant: 'bf16', flashAttention: true, headroom: 0.1,
+      layout: { tp: 8, ep: 1, pp: 1, dp: 1 },
+    }).ok).toBe(true);
+    const expectedTier = m.paramsB <= 6 ? '6B' : m.paramsB <= 24 ? '24B' : m.paramsB <= 32 ? '32B' : m.paramsB <= 128 ? '128B' : m.paramsB <= 500 ? '500B' : '5000B';
+    expect(MODEL_SIZE_TIER.get(id)).toBe(expectedTier);
+    expect(ALL_MODELS[id]).toBe(m);
+  });
+
+  it('keeps mainstream recent families discoverable in the exported catalog', () => {
+    for (const id of ['deepseek_v4_1_flash', 'qwen38_flash_next', 'kimi_k3_1_pro', 'glm5_3_flash',
+      'minimax_m3_1_flash', 'mistral_large_4', 'step_5_preview', 'mimo_v2_6_flash_rl',
+      'nemotron_3_5_super_vl', 'nemotron_3_5_bolt', 'gemma4_12b', 'lfm3_1_7b',
+      'minicpm5_2b', 'ling3_1_flash', 'granite4_2_30b', 'hy3', 'ernie5_5_flash',
+      'longcat2', 'beam_1_501b', 'nex_n2_5_mini', 'nanbeige4_3_33b', 'k_exaone2_750b',
+      'command_a_plus', 'solar_open2']) {
+      expect(ALL_MODELS[id], id).toBeDefined();
+      expect(MODEL_SIZE_TIER.has(id), id).toBe(true);
+    }
+  });
+
+  it('uses nominal parameter counts rather than packed checkpoint sizes', () => {
+    expect(model('glm5_3_flash').paramsB).toBe(320);
+    expect(model('glm5_3_flash').moe!.activeParamsB).toBe(18);
+    expect(model('minimax_m3_1_flash').paramsB).toBe(428);
+    const flash = model('qwen38_flash_next');
+    expect(flash.moe!.activeParamsB).toBe(6);
+    expect(deriveConstants(flash, 'bf16', 'bf16').wBytesTotal).toBe(176e9 * 2);
+    expect(model('deepseek_v4_1_flash').ngramParamsB).toBe(196);
+  });
+});

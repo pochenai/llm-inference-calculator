@@ -1,0 +1,155 @@
+# Recent open-weight model catalog refresh
+
+Verified on 2026-11-08. Scope: model releases after April 2026 (May onward),
+including corrections to already-present recent entries. No precision-only duplicates.
+The later [Qianwen market audit](./qianwen-market.md) additionally covers public
+checkpoints listed by that market regardless of release date.
+
+Config shapes come from official publisher repositories; parameter totals and active
+counts use their model cards. Repository creation dates below establish repository
+availability, not exact public release dates. Config snapshots for offline regression
+are in `tests/fixtures/recent-model-configs.json` at the same revisions.
+
+| Calculator ID | Official source (pinned revision) | Repository created |
+|---|---|---|
+| `deepseek_v4_1_flash` | [deepseek-ai/DeepSeek-V4.1-Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/tree/314113f8a7dadb388215396ba5fbee2c610a04d6) | 2026-09-10 |
+| `deepseek_v4_1_flash_1017` | [deepseek-ai/DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/tree/1bae0e1088993b9b82de08f59de5be5a34e42170) | 2026-10-17 |
+| `deepseek_v4_flash_0731` | [deepseek-ai/DeepSeek-V4-Flash-0731](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731/tree/7872f01b1d1fe23eabc4c98b48bffcef5a386062) | 2026-07-31 |
+| `deepseek_v4_pro_0813` | [deepseek-ai/DeepSeek-V4-Pro-0813](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/tree/72e1d3230f6c080a530b0a1d46f8eb4602340597) | 2026-08-13 |
+| `qwen38_max` | [Qwen/Qwen3.8-2.4T-A95B](https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B/tree/4f885e51d6bbfee5866446d56d3f96f336c39723) | 2026-08-08 |
+| `qwen38_flash_next` | [Qwen/Qwen3.8-Flash-Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/tree/812d96e10a0dd82b69d749e68693698cf6c36daa) | 2026-08-24 |
+| `qwen38_27b` | [Qwen/Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B/tree/37561816e66b5b9153b1b64c10968c18c1e6f4a0) | 2026-08-05 |
+| `kimi_k3` | [moonshotai/Kimi-K3](https://huggingface.co/moonshotai/Kimi-K3/tree/f831ab66814297da540d832a5235f8e904f29d06) | 2026-06-13 |
+| `kimi_k3_1_pro` | [moonshotai/Kimi-K3.1-Pro](https://huggingface.co/moonshotai/Kimi-K3.1-Pro/tree/d9e99b0792a5e93b78ea9bea62a68167e36ddd9e) | 2026-11-02 |
+| `kimi_k2_7_code` | [moonshotai/Kimi-K2.7-Code](https://huggingface.co/moonshotai/Kimi-K2.7-Code/tree/74797c9c62378b951a1f6fcf5c4631024e9b8bef) | 2026-06-11 |
+| `glm5_2` | [zai-org/GLM-5.2](https://huggingface.co/zai-org/GLM-5.2/tree/cf457fa734ab149ffef225f80893eb38c6ff5cdc) | 2026-06-16 |
+| `glm5_3` | [zai-org/GLM-5.3](https://huggingface.co/zai-org/GLM-5.3/tree/ba32f8c19c8738e2c57c71798c601d477a7bf844) | 2026-08-25 |
+| `glm5_3_flash` | [zai-org/GLM-5.3-Flash](https://huggingface.co/zai-org/GLM-5.3-Flash/tree/46a050bec13002ad29ee795c16e61cf4fa3c4a9c) | 2026-08-25 |
+| `minimax_m3` | [MiniMaxAI/MiniMax-M3](https://huggingface.co/MiniMaxAI/MiniMax-M3/tree/d95e30cb912fe3021bb9c2ba66a8ce60b6c937a9) | 2026-06-02 |
+| `minimax_m3_1_flash` | [MiniMaxAI/MiniMax-M3.1-Flash](https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash/tree/ce7f4df87d2e05262f5775f373dac4772f134041) | 2026-10-17 |
+| `mistral_large_4` | [mistralai/Mistral-Large-4-1T-A52B](https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/tree/af26e7869af601441d5cdf75a1272469ddc3d059) | 2026-09-30 |
+| `step_5_preview` | [stepfun-ai/Step-5-Preview](https://huggingface.co/stepfun-ai/Step-5-Preview/tree/364b3b03fed2477aa0953fe855a2c4c8c48ee3cc) | 2026-09-20 |
+| `step_3_7_flash` | [stepfun-ai/Step-3.7-Flash](https://huggingface.co/stepfun-ai/Step-3.7-Flash/tree/5f6244077ac62e04eec3f320501ff8c2b293373a) | 2026-05-23 |
+| `mimo_v2_6_pro` | [XiaomiMiMo/MiMo-V2.6-Pro-MOPD](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD/tree/da71ee15e76a8849bd1a9610195c452007a79678) | 2026-09-27 |
+| `mimo_v2_6_flash` | [XiaomiMiMo/MiMo-V2.6-Flash-MOPD](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD/tree/5220c3f513065a0426be5e094571cbed0983386e) | 2026-09-27 |
+| `lfm3_1_7b` | [LiquidAI/LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B/tree/0dc4268b561499c648c7ba7c9466bf3d8d01517a) | 2026-10-23 |
+| `lfm2_5_24b_a2b` | [LiquidAI/LFM2.5-24B-A2B](https://huggingface.co/LiquidAI/LFM2.5-24B-A2B/tree/3dc4cd09c9a2a99e1e819693e79d3aba5e9bb4f2) | 2026-10-12 |
+| `lfm2_5_8b_a1b` | [LiquidAI/LFM2.5-8B-A1B](https://huggingface.co/LiquidAI/LFM2.5-8B-A1B/tree/dd83f5cb02aa2938b66bba9a9998d38d0517c1f3) | 2026-05-28 |
+| `lfm2_5_2_6b` | [LiquidAI/LFM2.5-2.6B](https://huggingface.co/LiquidAI/LFM2.5-2.6B/tree/7141b56cd4650af95c7c7b86983443aed050c96a) | 2026-07-28 |
+| `lfm2_5_230m` | [LiquidAI/LFM2.5-230M](https://huggingface.co/LiquidAI/LFM2.5-230M/tree/40cb2ad3b3044d5a41eee083a6103c8b523afa45) | 2026-06-24 |
+| `minicpm5_2b` | [openbmb/MiniCPM5-2B](https://huggingface.co/openbmb/MiniCPM5-2B/tree/f97400052a43d642bbc6e9975e2397e3ae6a6b52) | 2026-09-06 |
+| `minicpm5_1b` | [openbmb/MiniCPM5-1B](https://huggingface.co/openbmb/MiniCPM5-1B/tree/87179e5c1f455ef22e6223592d2d61351b525bfc) | 2026-05-21 |
+| `minicpm_v4_7_35b_a3b` | [openbmb/MiniCPM-V-4.7-35B-A3B](https://huggingface.co/openbmb/MiniCPM-V-4.7-35B-A3B/tree/98e79ba972b586ac6146d3505771ce1467e199ba) | 2026-10-07 |
+| `minicpm_v4_7_1b` | [openbmb/MiniCPM-V-4.7-1B](https://huggingface.co/openbmb/MiniCPM-V-4.7-1B/tree/ad9bf379feb71204c888b22923d63322452407f9) | 2026-10-06 |
+| `ling3_1_flash` | [inclusionAI/Ling-3.1-flash](https://huggingface.co/inclusionAI/Ling-3.1-flash/tree/dde57b1c6a365aa0e0a33e15cecce0f2be96f5a3) | 2026-10-13 |
+| `ling3_1_flash_1019` | [inclusionAI/Ling-3.1-flash-1019](https://huggingface.co/inclusionAI/Ling-3.1-flash-1019/tree/2109a6863fb14361eecc346ef98b3db88b8cdaee) | 2026-10-27 |
+| `ling3_flash` | [inclusionAI/Ling-3.0-flash](https://huggingface.co/inclusionAI/Ling-3.0-flash/tree/fcc60a52b34c69c6271d0ac8a8cb0815020b6a43) | 2026-08-02 |
+| `ling3_tiny` | [inclusionAI/Ling-3.0-tiny](https://huggingface.co/inclusionAI/Ling-3.0-tiny/tree/9a98e35fe1c9ee255f78dd64771c7ae15a799481) | 2026-08-10 |
+| `nemotron_3_5_bolt` | [nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-BF16/tree/e09a4cedb1787db1760375ee5539f222cae0c672) | 2026-10-09 |
+| `nemotron_3_5_lightning` | [nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/tree/a9904d24bcc1d289a1950fa9d2b978c47cf903b9) | 2026-08-01 |
+| `nemotron_3_ultra` | [nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16/tree/77df655d5e9f8362164ed14dd8b48f8bce657498) | 2026-06-03 |
+| `nemotron_dory_4b` | [nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16/tree/f6c832e6963ddb74f62c75813a3e8c74b1af67b1) | 2026-10-16 |
+| `granite4_2_3b` | [ibm-granite/granite-4.2-3b](https://huggingface.co/ibm-granite/granite-4.2-3b/tree/4e9c275e232f10211ec88644d106a1f6a1b60e06) | 2026-08-07 |
+| `granite4_2_8b` | [ibm-granite/granite-4.2-8b](https://huggingface.co/ibm-granite/granite-4.2-8b/tree/a7042144125ce5ae64f89610e8289647fc000b9a) | 2026-08-07 |
+| `granite4_2_30b` | [ibm-granite/granite-4.2-30b](https://huggingface.co/ibm-granite/granite-4.2-30b/tree/9e668ce1c538387ef24d3644e9b0606647762636) | 2026-08-07 |
+| `gemma4_12b` | [google/gemma-4-12B-it](https://huggingface.co/google/gemma-4-12B-it/tree/43c9d014b231474fa7212dbb48a762566c2b255d) | 2026-05-23 |
+| `hy3` | [tencent/Hy3](https://huggingface.co/tencent/Hy3/tree/a960ebc3da325ba167f069f76c41eb62c9280d22) | 2026-07-02 |
+| `hy4_preview` | [tencent/Hy4-preview](https://huggingface.co/tencent/Hy4-preview/tree/705d81ee51566a186d645b74c974d642ef2828fe) | 2026-08-27 |
+| `ernie5_5_flash` | [baidu/ERNIE-5.5-Flash-Base](https://huggingface.co/baidu/ERNIE-5.5-Flash-Base/tree/028544b2ffceea189b2d8768ed2b9d09b06f2343) | 2026-10-21 |
+| `longcat2` | [meituan-longcat/LongCat-2.0](https://huggingface.co/meituan-longcat/LongCat-2.0/tree/834bf5ffe3047aa9f6cc7a64a9bc068b146b8274) | 2026-07-05 |
+| `longcat_flash_lite_sparse` | [meituan-longcat/LongCat-Flash-Lite-Sparse](https://huggingface.co/meituan-longcat/LongCat-Flash-Lite-Sparse/tree/35de83a18b5838ec1657edb3f885a59bbdd7888f) | 2026-07-31 |
+| `beam_1_501b` | [reflection/Beam-1.0-501B-A23B](https://huggingface.co/reflection/Beam-1.0-501B-A23B/tree/12950ae640b48cbbe9b5bb7735bf197507d6383f) | 2026-10-07 |
+| `nex_n2_5_mini` | [nex-agi/Nex-N2.5-mini](https://huggingface.co/nex-agi/Nex-N2.5-mini/tree/87420286149d9cce9bd46cd335ef9bda33c37c1b) | 2026-09-08 |
+| `nex_n2_5_pro` | [nex-agi/Nex-N2.5-Pro](https://huggingface.co/nex-agi/Nex-N2.5-Pro/tree/99842a1e9a40904a671c3cbabbf0530e2a88d002) | 2026-09-08 |
+| `nex_n2_5_max` | [nex-agi/Nex-N2.5-Max](https://huggingface.co/nex-agi/Nex-N2.5-Max/tree/e45b5be454592dcd1ffa82640904747a6b11b7fa) | 2026-09-07 |
+| `nex_n2_pro` | [nex-agi/Nex-N2-Pro](https://huggingface.co/nex-agi/Nex-N2-Pro/tree/e7e4a4a29eb46a41a730d0b283ec5af0f16185d9) | 2026-06-03 |
+| `nex_n2_mini` | [nex-agi/Nex-N2-mini](https://huggingface.co/nex-agi/Nex-N2-mini/tree/ca218dcb1fbe05f84d1807d180cb5d9bcb1c5c93) | 2026-06-04 |
+| `nanbeige4_2_3b` | [Nanbeige/Nanbeige4.2-3B](https://huggingface.co/Nanbeige/Nanbeige4.2-3B/tree/b82e54bd609793562a75cbf9337970a93369eab5) | 2026-07-21 |
+| `nanbeige4_3_33b` | [Nanbeige/Nanbeige4.3-33B](https://huggingface.co/Nanbeige/Nanbeige4.3-33B/tree/df919e1e2cf077a22204c78b6c826bf3db18bc08) | 2026-10-24 |
+| `k_exaone2_750b` | [LGAI-EXAONE/K-EXAONE-2.0-750B-A37B](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B/tree/fec0c8dd25fdd20ffd09869d5af5277966d5523d) | 2026-07-29 |
+| `mimo_v2_6_pro_rl` | [XiaomiMiMo/MiMo-V2.6-Pro-RL](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-RL/tree/a066ba0057192126bd5d255f37138265fc1a435e) | 2026-09-21 |
+| `mimo_v2_6_flash_rl` | [XiaomiMiMo/MiMo-V2.6-Flash-RL](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-RL/tree/f657ba2f7d24c9adc5730675baaa2d34de878a49) | 2026-09-21 |
+| `nemotron_3_5_bolt_e4b` | [nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16/tree/49843eed8db1f1c616c47af75cfd36e07aec0667) | 2026-10-05 |
+| `nemotron_3_5_super_vl` | [nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16/tree/fb0ee0bc6b3f70342afd8d84cb80dbadbaa8a1fe) | 2026-10-12 |
+| `command_a_plus` | [CohereLabs/command-a-plus-05-2026-bf16](https://huggingface.co/CohereLabs/command-a-plus-05-2026-bf16/tree/5fb6fde5fd12ff89356aae552e11883bc49f069b) | 2026-05-11 |
+| `solar_open2` | [upstage/Solar-Open2-250B](https://huggingface.co/upstage/Solar-Open2-250B/tree/9190fbe63a2ad8e17fc766ccceb36de7c66f004b) | 2026-07-22 |
+
+## Modeling boundaries
+
+- Multimodal entries estimate text inference. Vision/audio encoder work and media tokens are not modeled. Step-3.7 uses its 196B language backbone, excluding the 1.8B vision encoder.
+- Parameter totals generally use nominal/rounded model-card values. Pure BF16 text checkpoints for MiniCPM5, Granite 4.2 and Nanbeige use their published safetensors parameter counts (including embeddings). Packed low-bit element counts are not parameter counts. In particular MiniMax-M3.1-Flash has approximately 428B parameters despite its mixed FP4/FP8 checkpoint reporting about 220B stored elements. GLM-5.2/5.3 use the approximately 753B stored checkpoint total (including auxiliary/MTP weights); active inference uses the published 40B estimate.
+- Qwen3.8-Flash-Next uses 125B transformer + 51B N-gram weights and 6B active transformer parameters. Its separate 4B MTP module is excluded. Existing N-gram modeling charges all N-gram weights to VRAM and dense decode reads; it does not implement sparse lookup locality or offload.
+- MLA cache uses `(kv_lora_rank + qk_rope_head_dim) * kvBytes` per growing-KV layer. This is encoded through `mlaRatio = (rank + rope) / (2 * kvHeads * headDim)`. Query FLOPs use the actual query-head count and QK head dimension.
+- Kimi K3/K3.1 and GLM-5.3-Flash combine linear attention with MLA/DSA. Linear layers contribute no growing KV in the current core; recurrent/convolution state and DSA indexer buffers are omitted. Linear-layer compute remains approximated by active-parameter FLOPs.
+- DeepSeek V4.x entries use an uncompressed latent-cache approximation: `kvHeads=1, headDim=512, mlaRatio=0.5625` represents 576 cached elements per layer/token. CSA compression, sliding-plus-compressed multi-branch caches, indexers and cross-layer sharing are not represented. These entries are visibly labeled `KV approx.`; this is not a measured memory bound.
+- DeepSeek V4.1 uses 552B backbone + 196B Engram weights. The core has one active-parameter count, so it uses the decode value 16B for both phases; the official prefill value is 8B. Causal encoder/decoder execution and DSpark are not modeled. The 1017 variant uses the same architecture assumption.
+- Mistral Large 4 is labeled `KV approx.` because cross-layer KV reuse and sparse-attention compute are not modeled. MiniMax M3/M3.1 similarly retain full GQA cache and dense attention FLOPs rather than modeling sparse block selection.
+- Sliding/linear layer counts include only the main transformer layers. For Step models, configuration arrays also contain MTP layers; those extra entries are excluded. MiMo hybrid patterns use `1` for sliding attention.
+
+The refresh changes catalog data, not the core algorithms. Old model IDs remain stable;
+`glm5_3_flash` moves from the <=128B file to the <=500B file to match its corrected size.
+
+## Coverage audit (2026-11-08)
+
+The second pass checked official publisher catalogs (recent releases and downloads),
+then cross-checked the public Hugging Face text-generation trending list. This is a
+snapshot of mainstream public autoregressive model families after April 2026, not a
+claim to enumerate every fine-tune or future release.
+
+| Publisher / family | Recent catalog coverage |
+|---|---|
+| DeepSeek | V4 Flash 0731, V4 Pro 0813, V4.1 Flash / 1017 |
+| Qwen | 3.8 27B, Flash-Next, Max; older 3.6 / 3.5 already present |
+| Moonshot | K2.7 Code, K3, K3.1 Pro |
+| Z.ai | GLM-5.2, GLM-5.3, GLM-5.3-Flash |
+| MiniMax | M3, M3.1-Flash |
+| Mistral | Large 4 |
+| StepFun | 3.7-Flash, 5-Preview |
+| Xiaomi | MiMo-V2.6 Pro / Flash, each in RL and MOPD variants |
+| NVIDIA | Nemotron 3 Ultra, 3.5 Lightning, Super VL, Bolt 74B, Bolt E4B, Dory 4B |
+| Google | Gemma 4 12B Unified; earlier E2B / E4B / 26B / 31B already present |
+| Liquid AI | LFM3 1.7B; LFM2.5 230M, 2.6B, 8B-A1B, 24B-A2B |
+| OpenBMB | MiniCPM5 1B / 2B; MiniCPM-V 4.7 1B / 35B-A3B |
+| inclusionAI | Ling 3.0 tiny / flash; Ling 3.1 flash / 1019 |
+| IBM | Granite 4.2 3B / 8B / 30B |
+| Tencent | Hy3, Hy4-preview |
+| Baidu | ERNIE-5.5-Flash-Base |
+| Meituan | LongCat 2.0, Flash-Lite-Sparse |
+| Reflection | Beam 1.0 501B-A23B |
+| Nex AGI | N2 mini / Pro; N2.5 mini / Pro / Max |
+| Nanbeige | 4.2-3B, 4.3-33B |
+| LG | K-EXAONE 2.0 750B-A37B |
+| Cohere | Command A+ May 2026 |
+| Upstage | Solar Open2 250B |
+
+OLMo 3.1, EXAONE 4.5, Tiny Aya and Hy3-preview were checked but their public
+repositories predate May 2026. Quantization-only mirrors, base/intermediate training
+checkpoints, draft heads, embeddings/rerankers, OCR-only, speech/video generators and
+closed API-only products are not duplicated as new general LLM architectures here.
+Diffusion LLMs such as LLaDA need a different execution model and are outside the
+current autoregressive calculator.
+
+Additional approximation notes:
+
+- LFM convolution blocks, Dory MLP-only blocks, and Nemotron standalone MoE blocks
+  contribute no growing KV. Nemotron Mamba blocks use `mambaRatio`; their constant
+  recurrent state is not included. Dory's repeated-loop compute is approximated.
+- Bolt 74B has different expert widths/counts by block. The catalog uses the nominal
+  expert population and published total/active parameters; its expert-coverage
+  calculation is approximate. The source points to BF16, not its packed 24GB variant.
+- Gemma 4 12B uses 8 local KV heads and 1 global head; shared global K=V storage is
+  represented by an effective global cache head dimension of 256 instead of 512.
+  Its differing local/global query FLOPs remain approximate. Bolt E4B's cross-layer
+  KV sharing is not modeled; it is labeled accordingly.
+- Ling linear layers follow the configured layer-group interval. Its config-native
+  context limit is retained even where the card advertises a longer serving context.
+  LFM2.5-230M uses the model card's 32,768-token context rather than the larger config ceiling.
+- LongCat blocks contain two attention modules, so `layers = 2 * num_layers` counts
+  cache banks. LongCat 2.0 separates its 135B N-gram module from the 1.6T total.
+  Virtual zero experts are included in the uniform coverage population; real routing,
+  expert-weight decomposition and sparse attention are approximate. LongCat Lite
+  retains its total nominal weight count without a separate N-gram split.
+- K-EXAONE has both 4,096- and 128-token local windows. The core supports one cap,
+  so it uses 4,096 for local layers as a conservative cache approximation.
+- ERNIE 5.5 Flash and Nex N2.5 Max retain the uncompressed latent-cache approximation;
+  sparse/compressed multi-branch attention is not reproduced.

@@ -1,0 +1,861 @@
+{
+  "source": "https://www.qianwenai.com/models",
+  "retrievedAt": "2026-11-08",
+  "marketGroupCount": 126,
+  "textServiceCount": 114,
+  "records": [
+    {
+      "marketModel": "qwen3.8-max",
+      "name": "Qwen3.8-Max",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.8-max-0902",
+      "name": "Qwen3.8-Max-0902",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.8-flash",
+      "name": "Qwen3.8-Flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.8-2.4t-a95b",
+      "name": "Qwen3.8-2.4T-A95B",
+      "status": "covered",
+      "modelIds": [
+        "qwen38_max"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.8-27b",
+      "name": "Qwen3.8-27B",
+      "status": "covered",
+      "modelIds": [
+        "qwen38_27b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "ZHIPU/GLM-5.3-FlashX",
+      "name": "ZHIPU/GLM-5.3-FlashX",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "ZHIPU/GLM-5.3-Flash",
+      "name": "ZHIPU/GLM-5.3-Flash",
+      "status": "covered",
+      "modelIds": [
+        "glm5_3_flash"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "ZHIPU/GLM-5.3",
+      "name": "ZHIPU/GLM-5.3",
+      "status": "covered",
+      "modelIds": [
+        "glm5_3"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "ZHIPU/GLM-5.2",
+      "name": "ZHIPU/GLM-5.2",
+      "status": "covered",
+      "modelIds": [
+        "glm5_2"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "ZHIPU/GLM-5.1",
+      "name": "ZHIPU/GLM-5.1",
+      "status": "covered",
+      "modelIds": [
+        "glm5_1"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "ZHIPU/GLM-5",
+      "name": "ZHIPU/GLM-5",
+      "status": "covered",
+      "modelIds": [
+        "glm5"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "deepseek-v4.1-flash",
+      "name": "DeepSeek-V4.1-Flash",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_1_flash"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "deepseek-v4.1-flash-1017",
+      "name": "DeepSeek-V4.1-Flash-1017",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_1_flash_1017"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "deepseek-v4-pro-0813",
+      "name": "DeepSeek-V4-Pro-0813",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_pro_0813"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "deepseek-v4-flash-0731",
+      "name": "DeepSeek-V4-Flash-0731",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_flash_0731"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "deepseek-v4-pro",
+      "name": "DeepSeek-V4-Pro",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_pro"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "deepseek-r1-distill-qwen-1.5b",
+      "name": "DeepSeek-R1-Distill-Qwen-1.5B",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_r1_distill_qwen_1_5b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi/kimi-k3.1-pro-highspeed",
+      "name": "kimi/kimi-k3.1-pro-highspeed",
+      "status": "service_alias",
+      "modelIds": [
+        "kimi_k3_1_pro"
+      ],
+      "reason": "Kimi documentation identifies this as a faster service for the same model, not a separate weight architecture."
+    },
+    {
+      "marketModel": "kimi/kimi-k3.1-pro",
+      "name": "kimi/kimi-k3.1-pro",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k3_1_pro"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi/kimi-k2.8-preview",
+      "name": "kimi/kimi-k2.8-preview",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "kimi/kimi-k3",
+      "name": "kimi/kimi-k3",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k3"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi/kimi-k2.7-code-highspeed",
+      "name": "kimi/kimi-k2.7-code-highspeed",
+      "status": "service_alias",
+      "modelIds": [
+        "kimi_k2_7_code"
+      ],
+      "reason": "Kimi documentation identifies this as a faster service for the same model, not a separate weight architecture."
+    },
+    {
+      "marketModel": "kimi/kimi-k2.7-code",
+      "name": "kimi/kimi-k2.7-code",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k2_7_code"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi/kimi-k2.6",
+      "name": "Kimi/Kimi K2.6",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k2_6"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi-k3.1-pro",
+      "name": "Kimi-K3.1-Pro",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k3_1_pro"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi-k3",
+      "name": "Kimi-K3",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k3"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi-k2.7-code",
+      "name": "kimi-k2.7-code",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k2_7_code"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi-k2.6",
+      "name": "Kimi-K2.6",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k2_6"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "kimi-k2.5",
+      "name": "Kimi-K2.5",
+      "status": "covered",
+      "modelIds": [
+        "kimi_k2_5"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.7-plus",
+      "name": "Qwen3.7-Plus",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-plus-2026-05-26",
+      "name": "Qwen3.7-Plus-2026-05-26",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "glm-5.2-fast-preview",
+      "name": "GLM-5.2-Fast-Preview",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-max",
+      "name": "Qwen3.7-Max",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-max-2026-06-08",
+      "name": "Qwen3.7-Max-2026-06-08",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-max-2026-05-20",
+      "name": "Qwen3.7-Max-2026-05-20",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-max-preview",
+      "name": "Qwen3.7-Max-Preview",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-max-2026-05-17",
+      "name": "Qwen3.7-Max-2026-05-17",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-flash",
+      "name": "Qwen3.7-Flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.7-flash-2026-07-15",
+      "name": "Qwen3.7-Flash-2026-07-15",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.6-plus",
+      "name": "Qwen3.6-Plus",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.6-plus-2026-04-02",
+      "name": "Qwen3.6-Plus-2026-04-02",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.5-plus",
+      "name": "Qwen3.5-Plus",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.5-plus-2026-04-20",
+      "name": "Qwen3.5-Plus-2026-04-20",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.5-plus-2026-02-15",
+      "name": "Qwen3.5-Plus-2026-02-15",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.5-ocr",
+      "name": "Qwen3.5-OCR",
+      "status": "unsupported_workload",
+      "reason": "OCR/media processing, multi-step research orchestration, or single-pass classification is outside the current uniform autoregressive text-generation workload."
+    },
+    {
+      "marketModel": "glm-5.3-prime",
+      "name": "GLM-5.3-Prime",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "glm-5.3",
+      "name": "GLM-5.3",
+      "status": "covered",
+      "modelIds": [
+        "glm5_3"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "glm-5.2",
+      "name": "GLM-5.2",
+      "status": "covered",
+      "modelIds": [
+        "glm5_2"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "glm-5.1",
+      "name": "GLM-5.1",
+      "status": "covered",
+      "modelIds": [
+        "glm5_1"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "glm-5",
+      "name": "GLM-5",
+      "status": "covered",
+      "modelIds": [
+        "glm5"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.5-flash",
+      "name": "Qwen3.5-Flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.5-flash-2026-02-23",
+      "name": "Qwen3.5-Flash-2026-02-23",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "vanchin/deepseek-v4.1-flash-1017",
+      "name": "vanchin/deepseek-v4.1-flash-1017",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_1_flash_1017"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-v4.1-flash",
+      "name": "vanchin/deepseek-v4.1-flash",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_1_flash"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-v4-pro-0813",
+      "name": "vanchin/deepseek-v4-pro-0813",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_pro_0813"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-v4-pro",
+      "name": "vanchin/deepseek-v4-pro",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v4_pro"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-v3.2-think",
+      "name": "Vanchin/DeepSeek-V3.2-think",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v3_2"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-v3.1-terminus",
+      "name": "Vanchin/DeepSeek-V3.1-Terminus",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v3_1_terminus"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-v3",
+      "name": "Vanchin/DeepSeek-V3",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v3"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-r1",
+      "name": "Vanchin/DeepSeek-R1",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_r1"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "vanchin/deepseek-ocr",
+      "name": "Vanchin/DeepSeek-OCR",
+      "status": "unsupported_workload",
+      "reason": "OCR/media processing, multi-step research orchestration, or single-pass classification is outside the current uniform autoregressive text-generation workload."
+    },
+    {
+      "marketModel": "qwen3.6-27b",
+      "name": "Qwen3.6-27B",
+      "status": "covered",
+      "modelIds": [
+        "qwen3_6_27b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.6-35b-a3b",
+      "name": "Qwen3.6-35B-A3B",
+      "status": "covered",
+      "modelIds": [
+        "qwen3_6_35b_a3b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "siliconflow/deepseek-v3.2",
+      "name": "SiliconFlow DeepSeek-V3.2",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v3_2"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "siliconflow/deepseek-v3.1-terminus",
+      "name": "SiliconFlow DeepSeek-V3.1-Terminus",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v3_1_terminus"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "siliconflow/deepseek-v3-0324",
+      "name": "SiliconFlow DeepSeek-V3-0324",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_v3_0324"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "siliconflow/deepseek-r1-0528",
+      "name": "SiliconFlow DeepSeek-R1-0528",
+      "status": "covered",
+      "modelIds": [
+        "deepseek_r1_0528"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.6-flash",
+      "name": "Qwen3.6-Flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.6-flash-2026-04-16",
+      "name": "Qwen3.6-Flash-2026-04-16",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-vl-ocr",
+      "name": "QwenVL-OCR",
+      "status": "unsupported_workload",
+      "reason": "OCR/media processing, multi-step research orchestration, or single-pass classification is outside the current uniform autoregressive text-generation workload."
+    },
+    {
+      "marketModel": "qwen-vl-ocr-2025-11-20",
+      "name": "QwenVL-OCR-2025-11-20",
+      "status": "unsupported_workload",
+      "reason": "OCR/media processing, multi-step research orchestration, or single-pass classification is outside the current uniform autoregressive text-generation workload."
+    },
+    {
+      "marketModel": "qwen-mt-lite",
+      "name": "Qwen-MT-Lite",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-mt-flash",
+      "name": "Qwen-MT-Flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-deep-research",
+      "name": "qwen-deep-research",
+      "status": "unsupported_workload",
+      "reason": "OCR/media processing, multi-step research orchestration, or single-pass classification is outside the current uniform autoregressive text-generation workload."
+    },
+    {
+      "marketModel": "qwen-deep-research-2025-12-15",
+      "name": "qwen-deep-research-2025-12-15",
+      "status": "unsupported_workload",
+      "reason": "OCR/media processing, multi-step research orchestration, or single-pass classification is outside the current uniform autoregressive text-generation workload."
+    },
+    {
+      "marketModel": "qwen-mt-plus",
+      "name": "Qwen-MT-Plus",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "xiaomi/mimo-v2.6-pro-ultraspeed",
+      "name": "xiaomi/mimo-v2.6-pro-ultraspeed",
+      "status": "family_covered",
+      "modelIds": [
+        "mimo_v2_6_pro",
+        "mimo_v2_6_pro_rl"
+      ],
+      "reason": "Both public MiMo-V2.6-Pro RL/MOPD architectures are covered. Exact hosted variant and speed optimizations are not equated with a checkpoint."
+    },
+    {
+      "marketModel": "qwen3-coder-flash",
+      "name": "Qwen3-Coder-Flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3-coder-flash-2025-07-28",
+      "name": "Qwen3-Coder-Flash-2025-07-28",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-flash-character",
+      "name": "Qwen-Flash-Character",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-flash-character-2026-02-26",
+      "name": "Qwen-Flash-Character-2026-02-26",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen3.5-27b",
+      "name": "Qwen3.5-27B",
+      "status": "covered",
+      "modelIds": [
+        "qwen35_27b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.5-122b-a10b",
+      "name": "Qwen3.5-122B-A10B",
+      "status": "covered",
+      "modelIds": [
+        "qwen35_122b_a10b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.5-35b-a3b",
+      "name": "Qwen3.5-35B-A3B",
+      "status": "covered",
+      "modelIds": [
+        "qwen35_35b_a3b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3.5-397b-a17b",
+      "name": "Qwen3.5-397B-A17B",
+      "status": "covered",
+      "modelIds": [
+        "qwen35_397b_a17b"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen3-vl-plus",
+      "name": "Qwen3-VL-Plus",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "MiniMax/MiniMax-M3.1-Flash",
+      "name": "MiniMax/MiniMax-M3.1-Flash",
+      "status": "covered",
+      "modelIds": [
+        "minimax_m3_1_flash"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "MiniMax/MiniMax-M3",
+      "name": "MiniMax/MiniMax-M3",
+      "status": "covered",
+      "modelIds": [
+        "minimax_m3"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "MiniMax/MiniMax-M2.7",
+      "name": "MiniMax/MiniMax-M2.7",
+      "status": "covered",
+      "modelIds": [
+        "minimax_m2_7"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "MiniMax/MiniMax-M2.1",
+      "name": "MiniMax/MiniMax-M2.1",
+      "status": "covered",
+      "modelIds": [
+        "minimax_m2_1"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "MiniMax/MiniMax-M2.5",
+      "name": "MiniMax/MiniMax-M2.5",
+      "status": "covered",
+      "modelIds": [
+        "minimax_m2_5"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen-flash",
+      "name": "Qwen-Flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-flash-2025-07-28",
+      "name": "Qwen-Flash-2025-07-28",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-doc-turbo",
+      "name": "Qwen-Doc-Turbo",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "MiniMax-M2.5",
+      "name": "MiniMax-M2.5",
+      "status": "covered",
+      "modelIds": [
+        "minimax_m2_5"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "qwen-plus",
+      "name": "Qwen-Plus",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-plus-latest",
+      "name": "Qwen-Plus-Latest",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-plus-2025-12-01",
+      "name": "Qwen-Plus-2025-12-01",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-plus-2025-07-14",
+      "name": "Qwen-Plus-2025-07-14",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-plus-2025-04-28",
+      "name": "Qwen-Plus-2025-04-28",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-plus-2025-01-25",
+      "name": "Qwen-Plus-2025-01-25",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "gui-plus",
+      "name": "GUI-Plus",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "gui-plus-2026-02-26",
+      "name": "GUI-Plus-2026-02-26",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-long",
+      "name": "Qwen-Long",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-plus-character",
+      "name": "Qwen-Plus-Character",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "qwen-max",
+      "name": "Qwen-Max",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "tongyi-xiaomi-analysis-flash",
+      "name": "伶鹊-对话分析-flash",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "tongyi-xiaomi-analysis-pro",
+      "name": "伶鹊-对话分析-pro",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "tongyi-intent-detect-v3",
+      "name": "意图分类模型",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    },
+    {
+      "marketModel": "stepfun/step-5-preview",
+      "name": "stepfun/step-5-preview",
+      "status": "covered",
+      "modelIds": [
+        "step_5_preview"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "stepfun/step-3.7-flash",
+      "name": "stepfun/step-3.7-flash",
+      "status": "covered",
+      "modelIds": [
+        "step_3_7_flash"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "decision-model-preview",
+      "name": "决策模型（预览版）",
+      "status": "unsupported_workload",
+      "reason": "OCR/media processing, multi-step research orchestration, or single-pass classification is outside the current uniform autoregressive text-generation workload."
+    },
+    {
+      "marketModel": "antdigital/Ling-3.1-flash",
+      "name": "antdigital/Ling-3.1-flash",
+      "status": "covered",
+      "modelIds": [
+        "ling3_1_flash"
+      ],
+      "reason": "Official public checkpoint architecture is in the catalog; provider-specific speed and service behavior are not estimated."
+    },
+    {
+      "marketModel": "unisound/unisound-u2",
+      "name": "unisound/unisound-u2",
+      "status": "no_public_checkpoint_verified",
+      "reason": "No publisher-released public checkpoint and matching architecture were verified for this exact service ID; do not infer weights from a similarly named model."
+    }
+  ]
+}

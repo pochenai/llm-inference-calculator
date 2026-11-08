@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Analytics, track } from '@vercel/analytics/react';
 import { ALL_MODELS, MODEL_SIZE_TIER, SIZE_TIERS } from '../data/models';
+import { QIANWEN_MODEL_ALIASES } from '../data/models/qianwen-aliases';
 import { ALL_GPUS } from '../data/gpus/nvidia';
 import { INTRA_NODES_CONNECTION, INTER_NODES_CONNECTION } from '../data/network';
 import { evaluate } from '../core/metrics';
@@ -213,6 +214,8 @@ function AppContent() {
           return {
             id: m.id,
             name: m.name,
+            keywords: [m.hf ?? '', ...Object.entries(QIANWEN_MODEL_ALIASES)
+              .filter(([, modelId]) => modelId === m.id).map(([alias]) => alias)].join(' '),
             tag: m.type === 'moe' ? 'MoE' : 'Dense',
             sub: `${m.paramsB}B${activePart} · ctx ${fmtCtx(m.maxCtx)}`,
             ...(tier ? { category: tier } : {}),

@@ -10,6 +10,7 @@ export interface SearchOption {
   sub?: string; // secondary line with key specs
   tag?: string; // small badge, e.g. MoE / Dense
   category?: string; // for filtering via category chips
+  keywords?: string; // alternative names such as provider-prefixed model IDs
 }
 
 export interface SearchCategory {
@@ -81,7 +82,7 @@ export function SearchSelect({ options, value, onChange, placeholder, categories
     if (!q) return list;
     const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(escaped.replace(/\s+/g, '.*'), 'i');
-    return list.filter((o) => re.test(`${o.name} ${o.id}`));
+    return list.filter((o) => re.test(`${o.name} ${o.id} ${o.keywords ?? ''}`));
   }, [options, query, activeCat]);
 
   useEffect(() => {
