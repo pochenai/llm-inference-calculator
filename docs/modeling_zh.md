@@ -212,6 +212,8 @@ KV cache 是连接模型架构和性能计算的桥梁——它同时影响显�
 
 ### 通用公式
 
+以下公式适用于没有跨层共享的模型；共享模型需区分缓存所有者和消费层，见本节后文。
+
 对标准注意力，KV cache 的通用计算式为：
 
 ```
@@ -255,6 +257,37 @@ KV_total(S) = Σ_l 2 * b_kv * kv_heads_l * head_dim_l * min(S, cap_l)
 一个值得注意的观察：不同模型的 KV cache 增长行为差异巨大。标准 MHA 随序列长度线性增长，MLA 压缩到约 1/57，线性注意力和 SSM 层的贡献为零或常数，滑动窗口则在长序列下呈亚线性增长。这些差异直接决定了「给定显存能装多大的 batch」和「长上下文场景下 decode 会不会被 KV 读取拖慢」。
 
 
+
+### 跨层 KV 共享：容量与读取分别计算
+
+`ModelSpec.kvSharing` 记录每层的缓存来源 `sourceLayers`、有序的 global/local 类型，
+以及缓存是否在 TP rank 间复制。来源必须是更早的同类型所有者或本层，不能形成引用链。
+无此字段的模型保持原有均匀分片估算，不新增 UI 参数。
+
+```
+bytes(source,S) = 2 * b_kv * heads(source) * dim(source) * mlaRatio * min(S, cap(source))
+capacity(S) = sum(bytes(source,S))                 # 每个唯一所有者只计一次
+reads(S)    = sum(bytes(source(layer),S))          # 每个消费层都计一次
+```
+
+`kv.totalBytes(S)` 是唯一逻辑缓存容量，`kv.readBytes(S)` 是各层读取之和；二者不再等同。
+`kv.bytesPerGpu(S,layout)` 与 `kv.readBytesPerGpu(S,layout)` 分别用于显存和 decode 带宽。
+共享不会减少消费层的 attention FLOPs，也不假定共享数据始终命中 L2。
+
+对已接入的共享模型：普通 GQA 按 KV head 切分，最多分到 KV head 数那么多个 TP rank；
+共享 MLA latent 则在 TP rank 间复制。PP 采用连续、近似均匀的层分区，按各 stage 实际消费的来源
+保留本地副本，容量按来源去重，读取按消费层累计，最终取最忙 stage。跨 stage 共享不能直接除 PP。
+DP 仍通过每副本 batch 处理。普通无共享模型继续使用原有 `TP*PP` 分片近似。
+
+已按固定版本官方配置接入 Gemma 4 E2B/E4B、Nemotron 3.5 Bolt E4B、Mistral Large 4。
+例如 E4B 的 42 个消费层只产生 24 份缓存，Mistral 的 72 层产生 63 份缓存；读取仍按全部消费层计算。
+显存结果会同时受到去重、TP 复制与 PP 放置影响，不能仅乘一个“共享比例”。
+
+PD 传输量暂按唯一逻辑缓存计算，不包含目标 TP/PP 内部分发；跨 PP 缓存生产者到消费阶段的
+额外传输时间也未建模。滑窗共享生产者在整段 prefill 中可能保留完整临时 KV，当前激活峰值仍为粗估。
+Sparse indexer 缓冲、稀疏读取选择、V4.1 的 CED/CSA2/SWA replay 和分阶段计算量仍保留近似标记。
+
+
 ## 4. VRAM 容量建模
 
 以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。
@@ -276,7 +309,8 @@ MoE:    W_per_gpu = W_nonexpert / (TP * PP) + W_expert / (EP * expertTP * PP)
 A_attention = Activation / (TP * PP)
 A_moe       = 2 * B * N * h * b_act          # MoE (including TP=1); otherwise 0
 A_gpu       = max(A_attention, A_moe)
-VRAM_per_gpu = W_per_gpu + KV_total / (TP * PP) + A_gpu + overhead
+VRAM_per_gpu = W_per_gpu + KV_per_gpu + A_gpu + overhead
+# Ordinary: KV_per_gpu = KV_total / (TP * PP); shared KV: see owner/placement model above.
 ```
 
 - 切分明细与 TP/EP 共卡规则见第五节
@@ -412,12 +446,9 @@ TTFT   = T_compute + non_overlapped_comm (+ KV transfer if PD-disaggregated)
 **TPOT（decode，带宽轴）：**
 
 ```
-bytes_per_step = W_read_per_step / (t * p) + kv_per_token / (t * p) * S_history * B
-                 └───────┬───────┘ └──┬──┘   └──────────────┬─────────────────────┘
-                         │            │                     └ 每卡要读的历史 KV 总量
-                         │            │                       （每 token KV ÷ 分片 × 历史长度 × batch）
-                         │            └ 分片因子（权重按 TP × PP 切）
-                         └ 每步要读的权重量（dense = 全量；MoE 随 batch 专家覆盖率变化，见下）
+bytes_per_step = W_read_per_step / (t * p) + KV_read_per_gpu
+# KV_read_per_gpu = B * kv.readBytesPerGpu(S_history, layout)
+# Ordinary: equivalent to kv_per_token / (t*p) * S_history * B, subject to window caps.
 
 T_step = bytes_per_step / BW_eff + T_comm_exposed
          └───────┬──────┘ └─┬─┘    └───┬───┘

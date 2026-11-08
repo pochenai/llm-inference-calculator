@@ -92,7 +92,6 @@ export function vramBreakdown(
   draftDerived?: DerivedConstants,
   draftTp?: number,
 ): VramBreakdown {
-  const sf = shardFactors(layout);
   const overheadBytes = opts.overheadBytes ?? GiB;
   const capacityBytes = gpu.vramGb * 1e9 * (1 - opts.headroom);
 
@@ -110,7 +109,7 @@ export function vramBreakdown(
   } else {
     seqLen = workload.inputLen + Math.ceil(workload.outputLen / 2);
   }
-  const mainKvPerSeq = derived.kv.totalBytes(seqLen) / sf.kvAndActivation;
+  const mainKvPerSeq = derived.kv.bytesPerGpu(seqLen, layout);
   const activationWorkload = opts.pdMode === PD_DECODE ? { ...workload, inputLen: 1 } : workload;
   const mainActPerSeq = activationBytesPerGpu(model, derived, layout, activationWorkload, opts.flashAttention);
   const mainWeights = weightsPerGpu(derived, model, layout);
@@ -126,7 +125,7 @@ export function vramBreakdown(
   if (draftModel && draftDerived && draftTp) {
     const draftLayout: ParallelLayout = { tp: draftTp, pp: 1, ep: 1, dp: 1 };
     draftWeights = weightsPerGpu(draftDerived, draftModel, draftLayout);
-    draftKvPerSeq = draftDerived.kv.totalBytes(seqLen) / draftTp;
+    draftKvPerSeq = draftDerived.kv.bytesPerGpu(seqLen, draftLayout);
     draftActPerSeq = activationBytesPerGpu(draftModel, draftDerived, draftLayout, activationWorkload, opts.flashAttention);
 
     totalWeights = mainWeights + draftWeights;
@@ -150,9 +149,9 @@ export function vramBreakdown(
   // bMaxFullLen: worst-case batch limit at full sequence length (inputLen + outputLen).
   // This is the hard capacity ceiling — any request can grow up to full length.
   const fullSeqLen = workload.inputLen + workload.outputLen;
-  const fullKvPerSeq = derived.kv.totalBytes(fullSeqLen) / sf.kvAndActivation;
+  const fullKvPerSeq = derived.kv.bytesPerGpu(fullSeqLen, layout);
   const draftFullKvPerSeq = draftWeights !== undefined && draftDerived && draftTp
-    ? draftDerived.kv.totalBytes(fullSeqLen) / draftTp : 0;
+    ? draftDerived.kv.bytesPerGpu(fullSeqLen, { tp: draftTp, pp: 1, ep: 1, dp: 1 }) : 0;
   const fullPerSeq = fullKvPerSeq + draftFullKvPerSeq + actPerSeq;
   const bMaxFullLen = budget > 0 && fullPerSeq > 0 ? Math.floor(budget / fullPerSeq) : 0;
 

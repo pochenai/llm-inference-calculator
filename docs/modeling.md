@@ -212,6 +212,8 @@ KV cache is the bridge connecting model architecture to performance computation 
 
 ### Generic Formula
 
+These formulas apply to models without cross-layer sharing; shared models separate cache owners from consumers as described below.
+
 For standard attention, the generic KV cache computation formula is:
 
 ```
@@ -255,6 +257,43 @@ The project's model library currently supports the following five KV forms:
 A noteworthy observation: KV cache growth behavior varies dramatically across models. Standard MHA grows linearly with sequence length, MLA compresses to about 1/57, linear attention and SSM layers contribute zero or a constant, and sliding windows grow sub-linearly for long sequences. These differences directly determine "how large a batch fits in a given amount of VRAM" and "whether decode is slowed down by KV reads in long-context scenarios."
 
 
+
+### Cross-Layer KV Sharing: Separate Capacity and Reads
+
+`ModelSpec.kvSharing` specifies each layer's `sourceLayers`, ordered global/local types,
+and whether the cache is replicated across TP ranks. A source must own itself and precede
+its consumers with the same attention type; alias chains are rejected. Models without
+this field retain the existing uniform-sharding approximation. No UI option is added.
+
+```
+bytes(source,S) = 2 * b_kv * heads(source) * dim(source) * mlaRatio * min(S, cap(source))
+capacity(S) = sum(bytes(source,S))                 # each unique owner once
+reads(S)    = sum(bytes(source(layer),S))          # each consumer layer once
+```
+
+`kv.totalBytes(S)` is unique logical capacity; `kv.readBytes(S)` sums consumer reads.
+`kv.bytesPerGpu(S,layout)` feeds VRAM and `kv.readBytesPerGpu(S,layout)` feeds decode bandwidth.
+Sharing does not remove consumer attention FLOPs or imply persistent L2 residency.
+
+For the supported shared models, GQA shards by KV heads, capped at the KV-head count;
+shared MLA latents are replicated across TP ranks. PP partitions contiguous layers into
+approximately balanced stages. Each stage retains local copies of every source it consumes,
+deduplicates capacity by source, sums reads by consumer, and the busiest stage sets the
+per-GPU estimate. Cross-stage sharing cannot simply divide by PP. DP still splits batch
+per replica. Ordinary models without sharing keep the prior `TP*PP` approximation.
+
+Pinned official configurations are integrated for Gemma 4 E2B/E4B, Nemotron 3.5 Bolt E4B,
+and Mistral Large 4. E4B has 42 consuming layers but 24 cache owners; Mistral has 72 layers
+but 63 owners. Reads still count all consumers. Capacity changes reflect deduplication,
+TP replication and PP placement together, rather than a single sharing multiplier.
+
+PD transfer counts unique logical caches, excluding internal target TP/PP distribution.
+Extra cross-PP producer-to-consumer transfer time is omitted. Sliding-cache producers may
+retain full temporary KV during whole-prompt prefill; activation peaks remain approximate.
+Sparse indexer buffers/selection, and V4.1 CED/CSA2/SWA replay plus phase-specific compute,
+remain explicitly approximate.
+
+
 ## 4. VRAM Capacity Modeling
 
 In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.
@@ -276,7 +315,8 @@ MoE:    W_per_gpu = W_nonexpert / (TP * PP) + W_expert / (EP * expertTP * PP)
 A_attention = Activation / (TP * PP)
 A_moe       = 2 * B * N * h * b_act          # MoE (including TP=1); otherwise 0
 A_gpu       = max(A_attention, A_moe)
-VRAM_per_gpu = W_per_gpu + KV_total / (TP * PP) + A_gpu + overhead
+VRAM_per_gpu = W_per_gpu + KV_per_gpu + A_gpu + overhead
+# Ordinary: KV_per_gpu = KV_total / (TP * PP); shared KV: see owner/placement model above.
 ```
 
 - Sharding details and shared TP/EP rules are in §5
@@ -413,12 +453,9 @@ TTFT   = T_compute + non_overlapped_comm (+ KV transfer if PD-disaggregated)
 **TPOT (decode, bandwidth axis):**
 
 ```
-bytes_per_step = W_read_per_step / (t * p) + kv_per_token / (t * p) * S_history * B
-                 └───────┬───────┘ └──┬──┘   └──────────────┬─────────────────────┘
-                         │            │                     └ total historical KV to read per GPU
-                         │            │                       (KV per token ÷ sharding factor × history length × batch)
-                         │            └ sharding factor (weights split by TP × PP)
-                         └ weight bytes to read per step (dense = full; MoE varies with batch expert coverage, see below)
+bytes_per_step = W_read_per_step / (t * p) + KV_read_per_gpu
+# KV_read_per_gpu = B * kv.readBytesPerGpu(S_history, layout)
+# Ordinary: equivalent to kv_per_token / (t*p) * S_history * B, subject to window caps.
 
 T_step = bytes_per_step / BW_eff + T_comm_exposed
          └───────┬──────┘ └─┬─┘    └───┬───┘

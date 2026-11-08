@@ -7,6 +7,7 @@
 
 export type CalcErrorCode =
   | 'contradictory-layers' // special-layer counts exceed total layers
+  | 'invalid-kv-sharing' // invalid owner mapping or incompatible layer shapes
   | 'inconsistent-moe' // paramsB/activeParamsB/experts/expertsPerToken don't line up
   | 'negative-seqlen' // negative sequence length passed by the caller
   | 'invalid-layout' // TP*PP*DP != N_gpu, EP not dividing TP, EP on dense, cross-node TP, ...

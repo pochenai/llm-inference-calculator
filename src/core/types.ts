@@ -45,6 +45,11 @@ export interface ModelSpec {
   slidingWindow?: number; // per-layer KV token cap for local layers
   globalKvHeads?: number; // KV heads of global layers when they differ from local
   globalHeadDim?: number;
+  kvSharing?: {
+    sourceLayers: number[]; // consumer layer -> owning layer; owners point to themselves
+    layerTypes: ('global' | 'local')[]; // ordered attention layers, same length as layers
+    tpReplicated?: boolean; // e.g. shared MLA latent is replicated across TP ranks
+  };
   ngramParamsB?: number; // N-gram module params (not transformer; adds to VRAM but not FLOPs)
   maxCtx: number;
   hf?: string; // HuggingFace model URL

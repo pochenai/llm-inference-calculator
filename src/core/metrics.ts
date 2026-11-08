@@ -119,6 +119,7 @@ function evaluateInner(spec: SystemSpec, cal: Calibration): EvaluationResult {
     decodeGpus = d.decodeGpus;
     layoutErrors.push(...validateLayout(prefillLayout, spec.model, prefillGpus, spec.gpusPerNode));
     layoutErrors.push(...validateLayout(decodeLayout, spec.model, decodeGpus, spec.gpusPerNode));
+    if (layoutErrors.length) throw new CalcError('invalid-layout', `Invalid layout: ${layoutErrors.join('; ')}`);
 
     // Split batch by workload ratio for steady-state PD modeling.
     // When steady-state is disabled, both pools use the full batch.
@@ -159,6 +160,7 @@ function evaluateInner(spec: SystemSpec, cal: Calibration): EvaluationResult {
     prefillGpus = gpuCount(spec.layout);
     decodeGpus = prefillGpus;
     layoutErrors.push(...validateLayout(spec.layout, spec.model, prefillGpus, spec.gpusPerNode));
+    if (layoutErrors.length) throw new CalcError('invalid-layout', `Invalid layout: ${layoutErrors.join('; ')}`);
     // Non-PD: split batch by workload ratio for steady-state modeling.
     // When steady-state is disabled, both phases use the full batch.
     prefillBatchSize = steadyState ? Math.max(1, Math.round(r * spec.workload.batchSize)) : spec.workload.batchSize;
@@ -180,10 +182,6 @@ function evaluateInner(spec: SystemSpec, cal: Calibration): EvaluationResult {
       draftDerived,
       spec.speculative?.draftTp,
     );
-  }
-
-  if (layoutErrors.length > 0) {
-    throw new CalcError('invalid-layout', `Invalid layout: ${layoutErrors.join('; ')}`);
   }
 
   // Prefill phase: use pool-specific workload for PD, original for non-PD.

@@ -1,14 +1,19 @@
 // ModelSpec -> derived constants (W_bytes, kv geometry, flops_per_token).
 
-import type { ModelSpec, QuantPrecision } from './types';
+import type { ModelSpec, ParallelLayout, QuantPrecision } from './types';
 import { BYTES_PER_PARAM } from './types';
 import { CalcError } from './errors';
 
 export interface KvGeometry {
-  // Marginal KV bytes per added token (sliding layers already at window cap).
+  // Unique-owner bytes for one position before applying sliding-window caps.
   bytesPerToken: number;
-  // Total KV bytes for one sequence of the given length.
+  // Unique logical cache bytes for one sequence (before placement replication).
   totalBytes: (seqLen: number) => number;
+  // Logical attention reads, counting every consumer; sharing does not hide HBM reads.
+  readBytes: (seqLen: number) => number;
+  // Peak per-rank stage capacity and reads, including TP/PP replication.
+  bytesPerGpu: (seqLen: number, layout: ParallelLayout) => number;
+  readBytesPerGpu: (seqLen: number, layout: ParallelLayout) => number;
   // Layers with standard quadratic attention (global + local/sliding-window).
   fullAttentionLayers: number;
   globalLayers: number;
@@ -50,9 +55,9 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
   const globalElems = gKvHeads * gHeadDim;
   const localElems = model.kvHeads * model.headDim;
 
-  const bytesPerToken = 2 * bKv * compress * (globalLayers * globalElems + localLayers * localElems);
+  let bytesPerToken = 2 * bKv * compress * (globalLayers * globalElems + localLayers * localElems);
 
-  const totalBytes = (seqLen: number): number => {
+  const readBytes = (seqLen: number): number => {
     if (seqLen < 0) {
       throw new CalcError(
         'negative-seqlen',
@@ -66,9 +71,72 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
     return 2 * bKv * compress * (globalPart + localPart);
   };
 
+  let totalBytes = readBytes;
+  let bytesPerGpu = (s: number, layout: ParallelLayout) => totalBytes(s) / (layout.tp * layout.pp);
+  let readBytesPerGpu = (s: number, layout: ParallelLayout) => readBytes(s) / (layout.tp * layout.pp);
+  const sharing = model.kvSharing;
+  if (sharing) {
+    const { sourceLayers, layerTypes } = sharing;
+    const invalid = (reason: string): never => {
+      throw new CalcError('invalid-kv-sharing', `Model '${model.id}': ${reason}`);
+    };
+    if (!Array.isArray(sourceLayers) || !Array.isArray(layerTypes) ||
+        sourceLayers.length !== model.layers || layerTypes.length !== model.layers) {
+      invalid('KV sourceLayers and layerTypes must contain one entry per layer');
+    }
+    if (sharing.tpReplicated !== undefined && typeof sharing.tpReplicated !== 'boolean') {
+      invalid('KV sharing tpReplicated must be a boolean');
+    }
+    if (layerTypes.some((t) => t !== 'global' && t !== 'local') ||
+        layerTypes.filter((t) => t === 'global').length !== globalLayers ||
+        layerTypes.filter((t) => t === 'local').length !== localLayers) {
+      invalid('KV sharing layer types must match the global/local attention counts');
+    }
+    for (let layer = 0; layer < model.layers; layer++) {
+      const source = sourceLayers[layer]!;
+      if (!Number.isInteger(source) || source < 0 || source > layer || sourceLayers[source] !== source) {
+        invalid(`layer ${layer} must reference an earlier owning layer or itself (got ${source})`);
+      }
+      if (layerTypes[source] !== layerTypes[layer]) invalid(`layer ${layer} cannot share a different attention type`);
+    }
+    // Copy metadata so later caller mutation cannot change the resolved geometry.
+    const sources = [...sourceLayers];
+    const types = [...layerTypes];
+    const replicated = sharing.tpReplicated ?? false;
+    const elements = (layer: number) => types[layer] === 'local' ? localElems : globalElems;
+    const layerBytes = (layer: number, s: number) =>
+      2 * bKv * compress * elements(layer) * (types[layer] === 'local' ? Math.min(s, window) : s);
+    const owners = [...new Set(sources)];
+    bytesPerToken = owners.reduce((sum, owner) => sum + 2 * bKv * compress * elements(owner), 0);
+    totalBytes = (s) => {
+      readBytes(s); // preserve sequence-length validation, including S=0
+      return owners.reduce((sum, owner) => sum + layerBytes(owner, s), 0);
+    };
+    const placedBytes = (s: number, layout: ParallelLayout, reads: boolean): number => {
+      readBytes(s);
+      const stages = Array.from({ length: layout.pp }, () => ({ seen: new Set<number>(), bytes: 0 }));
+      for (let layer = 0; layer < model.layers; layer++) {
+        const source = sources[layer]!;
+        const stage = stages[Math.floor(layer * layout.pp / model.layers)]!;
+        if (!reads && stage.seen.has(source)) continue;
+        stage.seen.add(source);
+        const heads = types[source] === 'local' ? model.kvHeads : gKvHeads;
+        const shards = replicated ? 1 : Math.min(layout.tp, heads);
+        stage.bytes += layerBytes(source, s) / shards;
+      }
+      // shortcut: stage-local copies for cross-stage sharing; transport cost is not modeled.
+      return Math.max(...stages.map((stage) => stage.bytes));
+    };
+    bytesPerGpu = (s, layout) => placedBytes(s, layout, false);
+    readBytesPerGpu = (s, layout) => placedBytes(s, layout, true);
+  }
+
   return {
     bytesPerToken,
     totalBytes,
+    readBytes,
+    bytesPerGpu,
+    readBytesPerGpu,
     fullAttentionLayers: globalLayers + localLayers,
     globalLayers,
     localLayers,

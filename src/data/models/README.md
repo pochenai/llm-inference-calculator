@@ -83,7 +83,7 @@ are in `tests/fixtures/recent-model-configs.json` at the same revisions.
 - Kimi K3/K3.1 and GLM-5.3-Flash combine linear attention with MLA/DSA. Linear layers contribute no growing KV in the current core; recurrent/convolution state and DSA indexer buffers are omitted. Linear-layer compute remains approximated by active-parameter FLOPs.
 - DeepSeek V4.x entries use an uncompressed latent-cache approximation: `kvHeads=1, headDim=512, mlaRatio=0.5625` represents 576 cached elements per layer/token. CSA compression, sliding-plus-compressed multi-branch caches, indexers and cross-layer sharing are not represented. These entries are visibly labeled `KV approx.`; this is not a measured memory bound.
 - DeepSeek V4.1 uses 552B backbone + 196B Engram weights. The core has one active-parameter count, so it uses the decode value 16B for both phases; the official prefill value is 8B. Causal encoder/decoder execution and DSpark are not modeled. The 1017 variant uses the same architecture assumption.
-- Mistral Large 4 is labeled `KV approx.` because cross-layer KV reuse and sparse-attention compute are not modeled. MiniMax M3/M3.1 similarly retain full GQA cache and dense attention FLOPs rather than modeling sparse block selection.
+- Mistral Large 4 is labeled `KV approx.` because sparse-attention selection/indexer compute remains approximate; cross-layer KV ownership is now modeled. MiniMax M3/M3.1 similarly retain full GQA cache and dense attention FLOPs rather than modeling sparse block selection.
 - Sliding/linear layer counts include only the main transformer layers. For Step models, configuration arrays also contain MTP layers; those extra entries are excluded. MiMo hybrid patterns use `1` for sliding attention.
 
 The refresh changes catalog data, not the core algorithms. Old model IDs remain stable;
@@ -140,7 +140,7 @@ Additional approximation notes:
 - Gemma 4 12B uses 8 local KV heads and 1 global head; shared global K=V storage is
   represented by an effective global cache head dimension of 256 instead of 512.
   Its differing local/global query FLOPs remain approximate. Bolt E4B's cross-layer
-  KV sharing is not modeled; it is labeled accordingly.
+  KV sharing is now modeled using its official owner mapping.
 - Ling linear layers follow the configured layer-group interval. Its config-native
   context limit is retained even where the card advertises a longer serving context.
   LFM2.5-230M uses the model card's 32,768-token context rather than the larger config ceiling.
@@ -153,3 +153,13 @@ Additional approximation notes:
   so it uses 4,096 for local layers as a conservative cache approximation.
 - ERNIE 5.5 Flash and Nex N2.5 Max retain the uncompressed latent-cache approximation;
   sparse/compressed multi-branch attention is not reproduced.
+
+## Shared KV ownership support
+
+Shared cache capacity, consumer reads and per-rank stage placement are modeled separately
+for Gemma 4 E2B/E4B, Nemotron 3.5 Bolt E4B, and Mistral Large 4. Pinned config snapshots are
+in `tests/fixtures/kv-sharing-configs.json`. Gemma consumer layers reuse the last unshared
+producer of the same attention type; Mistral uses `kv_source_layers` directly. Gemma E2B's
+actual query head count is included. The main modeling documents describe TP replication,
+PP-local copies and the remaining prefill/transport/sparse-attention approximations.
+V4.1's approximation marker remains in place.

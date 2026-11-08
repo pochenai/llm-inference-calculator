@@ -145,7 +145,7 @@ export function decodeStepTime(inp: PhaseInput, sHistoryOverride?: number): Deco
     weightsReadBytes = derived.wBytesTotal / sf.weightNonExpert;
   }
 
-  const kvReadBytes = (derived.kv.totalBytes(sHistory) * B) / sf.kvAndActivation;
+  const kvReadBytes = derived.kv.readBytesPerGpu(sHistory, layout) * B;
   const bytesPerStep = weightsReadBytes + kvReadBytes;
   const tBandwidthMs = (bytesPerStep / (gpu.bwGbps * 1e9 * cal.bwEffDecode)) * 1e3;
 

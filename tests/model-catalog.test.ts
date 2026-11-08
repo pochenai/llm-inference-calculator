@@ -53,7 +53,7 @@ describe('verified model catalog', () => {
     if (source.checkpointParameters) expect(derived.wBytesTotal).toBeCloseTo(source.checkpointParameters * 2, -1);
     if (c.kv_lora_rank) {
       const growingLayers = m.layers - (m.linearAttentionLayers ?? 0);
-      expect(derived.kv.totalBytes(1024)).toBe(
+      expect(derived.kv.readBytes(1024)).toBe(
         growingLayers * (Number(c.kv_lora_rank) + Number(c.qk_rope_head_dim)) * 2 * 1024,
       );
     }
