@@ -25,7 +25,7 @@
 
 **开箱即用的硬件与模型库：**
 
-- **403 个模型**：覆盖 Dense 与 MoE 架构，从 SmolLM 135M 到 DeepSeek V3 671B，按参数量分 6 个 tier
+- **414 个模型**：覆盖 Dense 与 MoE 架构，从 SmolLM 135M 到 Kimi K3.1 Pro 2.8T，按参数量分 6 个 tier
 - **110+ NVIDIA GPU**：Datacenter（H100/H200/B200/GB200）、DGX、GTX 9/10/16、RTX 20/30/40/50、Pro 全系列
 - **5 种 KV Cache 形态**：标准 MHA/GQA、MLA（DeepSeek V3）、线性注意力（Qwen3-Next）、SSM/Mamba（Jamba）、滑动窗口（Gemma 3）
 - **互连预设**：NVLink 3/4/5、PCIe、InfiniBand NDR/X800、Spectrum-X 以太网
@@ -69,6 +69,14 @@ npm run dev  # → http://localhost:5173
 
 - ✅ 显存是否可行（不可行则反推最大 batch）
 - 📊 TTFT（首 token 延迟）、TPOT（每 token 延迟）、端到端延迟、系统吞吐量
+
+---
+
+## 更新记录
+
+- **2026-11-08**：新增或改进 DeepSeek V4.1 Flash、Qwen 3.8、Kimi K3.1、GLM-5.3-Flash、Mistral Large 4 等模型支持。
+- **2026-08-29**：支持 Qwen3.8-Flash-Next、Qwen 3.8、Kimi K3、GLM-5.3-Flash、Hy4 Preview 等模型。
+- **2026-08-23**：扩充模型库，加入 DeepSeek V4、Qwen 3.5、Kimi K2.6、GLM-5.2 等模型。
 
 ---
 
@@ -154,7 +162,7 @@ src/
     metrics.ts       # evaluate(): 唯一公开入口，返回 Result<EvaluationResult>
     solver.ts        # solveParallelLayout(): 自动求解 TP/PP
   data/
-    models/          # 403 个模型（6B/24B/32B/128B/500B/5000B 分桶）
+    models/          # 414 个模型（6B/24B/32B/128B/500B/5000B 分桶）
     gpus/nvidia/     # 110+ GPU（10 个世代）
     network/         # 节点内 / 节点间互连预设
   ui/                # Vite + React 18 + Recharts
