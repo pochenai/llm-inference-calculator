@@ -340,6 +340,20 @@ Selection adds `2*indexHeads*indexDim*sum(indexers*N*N/compression)` FLOPs, so s
 Like ordinary attention in this calculator, this is a rectangular operation-count approximation rather than an exact causal triangle.
 Top-k sorting, extra collective latency, index buffers, compressor state and kernel-specific overhead remain omitted.
 
+### V4.1 Hierarchical Index Selection
+
+The first decoder indexer scans all history; four later decoder indexers score only candidates from at most
+2048 blocks of 8 positions (`C=16384`). Encoder indexers still scan their three half-length histories.
+Total index positions per decode query are `2.5*S + 4*min(S,C)`, rather than `6.5*S`.
+Multiply by index-entry bytes (68 at native FP4) for HBM reads. Stored capacity stays unchanged.
+Prefill selection FLOPs replace each limited scan's history length by `min(N/compression,C)`.
+At 64K/1M, aggregate index positions fall by approximately 46.2%/60.6%; these are not end-to-end speedups.
+
+This follows the [report's optimized hierarchy](https://arxiv.org/html/2609.19969v1#S2.SS3.SSS2),
+not the reference Python path that computes dense index scores before masking. It assumes candidate gathers
+avoid full scans; block selection/sorting and candidate-buffer overhead are omitted.
+TP replicas still read local index banks while index query-head compute is partitioned by TP.
+
 ## 4. VRAM Capacity Modeling
 
 In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.

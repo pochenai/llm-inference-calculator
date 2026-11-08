@@ -77,7 +77,10 @@
       ],
       "engram_max_ngram_size": 4,
       "engram_n_heads": 8,
-      "engram_head_dim": 256
+      "engram_head_dim": 256,
+      "candidate_source_layer": 20,
+      "candidate_topk_blocks": 2048,
+      "candidate_block_size": 8
     }
   },
   "deepseek-ai/DeepSeek-V4.1-Flash": {
@@ -158,7 +161,10 @@
       ],
       "engram_max_ngram_size": 4,
       "engram_n_heads": 8,
-      "engram_head_dim": 256
+      "engram_head_dim": 256,
+      "candidate_source_layer": 20,
+      "candidate_topk_blocks": 2048,
+      "candidate_block_size": 8
     }
   }
 }

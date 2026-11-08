@@ -60,11 +60,13 @@ export interface ModelSpec {
       owners: number;
       indexers: number;
       compression?: number; // sequence positions per compressed entry; default 1
+      limitedIndexers?: number; // later index evaluations restricted to candidate blocks
     }[];
     windowBytesPerToken: number; // native-format window state summed over all layers
     windowSize: number;
     selectedTokens?: number; // main attention reads top-k compressed entries, not the whole bank
     indexHeads?: number; // query heads for sparse-index selection FLOPs
+    indexCandidateLimit?: number; // candidate blocks * positions per block
   };
   ngramParamsB?: number; // N-gram module params (not transformer; adds to VRAM but not FLOPs)
   maxCtx: number;

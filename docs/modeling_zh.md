@@ -332,6 +332,18 @@ Prefill 中每组主注意力工作量为 `4*qDim*layers*N*min(N/compression,512
 与普通注意力公式一致，采用矩形操作量近似，不精确累计 causal 三角。
 不含 top-k 排序、额外 collective 延迟、index 缓冲、compressor 状态和内核开销。
 
+### V4.1 层级索引选择
+
+Decoder 的首个 indexer 扫描完整历史，后 4 个只在最多 2048 块、每块 8 个位置的候选集内计算（`C=16384`）。
+Encoder 的 3 次索引仍扫描各自半长度历史。每个 decode query 的索引位置总数由 `6.5*S` 改为
+`2.5*S + 4*min(S,C)`；乘 index 条目字节数（原生 FP4 为 68）得到 HBM 读取。驻留容量不变。
+Prefill 选择 FLOPs 同样将受限扫描的历史长度替换成 `min(N/compression,C)`。
+64K/1M 下全部索引扫描位置约减少 46.2%/60.6%，不代表端到端加速比例。
+
+这里依据[报告中的优化层级索引](https://arxiv.org/html/2609.19969v1#S2.SS3.SSS2)，
+不复现先密集算分再掩码的 Python 参考路径；假定候选 gather 能避免全量扫描，省略块选择/排序与候选缓冲开销。
+TP rank 各自读取本地 index 缓存，索引 query heads 的计算按 TP 划分。
+
 ## 4. VRAM 容量建模
 
 以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。

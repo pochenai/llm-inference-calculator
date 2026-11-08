@@ -4,6 +4,10 @@ import type { ModelSpec, ParallelLayout, QuantPrecision } from './types';
 import { BYTES_PER_PARAM } from './types';
 import { CalcError } from './errors';
 
+function indexScanPositions(positions: number, indexers: number, limited = 0, limit = Infinity): number {
+  return (indexers - limited) * positions + limited * Math.min(positions, limit);
+}
+
 export interface KvGeometry {
   // Unique-owner bytes for one position before applying sliding-window caps.
   bytesPerToken: number;
@@ -143,8 +147,8 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
       if (!Number.isFinite(value) || value <= 0) invalid('KV dimensions and window coefficients must be positive');
     }
     if (!approx.groups.length) invalid('KV groups must not be empty');
-    for (const value of [approx.selectedTokens, approx.indexHeads]) {
-      if (value !== undefined && (!Number.isInteger(value) || value <= 0)) invalid('Sparse top-k and index heads must be positive integers');
+    for (const value of [approx.selectedTokens, approx.indexHeads, approx.indexCandidateLimit]) {
+      if (value !== undefined && (!Number.isInteger(value) || value <= 0)) invalid('Sparse top-k, index heads and candidate limit must be positive integers');
     }
     let end = 0;
     for (const group of approx.groups) {
@@ -157,6 +161,10 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
       if (group.compression !== undefined && (!Number.isInteger(group.compression) || group.compression < 1)) {
         invalid('KV sequence compression must be a positive integer');
       }
+      if (group.limitedIndexers !== undefined && (!Number.isInteger(group.limitedIndexers) ||
+          group.limitedIndexers < 0 || group.limitedIndexers >= indexers || !approx.indexCandidateLimit)) {
+        invalid('Limited indexers require a candidate limit and at least one full indexer');
+      }
     }
     const blocks = approx.fp4ScaleBlocks;
     if (blocks && [blocks.main, blocks.index].some(v => !Number.isInteger(v) || v <= 0)) {
@@ -168,7 +176,8 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
     const windowBytes = (s: number) => approx.windowBytesPerToken * Math.min(s, approx.windowSize);
     const reads = (s: number) => approx.groups.reduce((sum, g) => sum + g.layers * mainBytes *
       Math.min(s / (g.compression ?? 1), approx.selectedTokens ?? Infinity), 0);
-    const scans = (s: number) => approx.groups.reduce((sum, g) => sum + g.indexers * indexBytes * s / (g.compression ?? 1), 0);
+    const scans = (s: number) => approx.groups.reduce((sum, g) => sum + indexBytes *
+      indexScanPositions(s / (g.compression ?? 1), g.indexers, g.limitedIndexers, approx.indexCandidateLimit), 0);
     const check = (s: number) => {
       if (!Number.isFinite(s) || s < 0) invalid(`Invalid sequence length ${s}`);
     };
@@ -231,7 +240,8 @@ export function attentionQuadFlops(model: ModelSpec, kv: KvGeometry, seqLen: num
     const windowPositions = model.layers * n * Math.min(n, approx.windowSize);
     const mainPositions = approx.groups.reduce((sum, g) => sum + g.layers * n *
       Math.min(n / (g.compression ?? 1), approx.selectedTokens!), 0);
-    const indexPositions = approx.groups.reduce((sum, g) => sum + g.indexers * n * n / (g.compression ?? 1), 0);
+    const indexPositions = approx.groups.reduce((sum, g) => sum + n *
+      indexScanPositions(n / (g.compression ?? 1), g.indexers, g.limitedIndexers, approx.indexCandidateLimit), 0);
     return 4 * qDim * (windowPositions + mainPositions) +
       2 * (approx.indexHeads ?? 0) * approx.indexDim * indexPositions;
   }

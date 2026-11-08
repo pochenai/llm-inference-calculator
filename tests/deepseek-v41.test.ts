@@ -11,6 +11,7 @@ import { unwrap } from '../src/core/errors';
 const sources = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v41-configs.json', import.meta.url), 'utf8')) as Record<string, {
   revision: string;
   config: { num_hidden_layers: number; head_dim: number; index_head_dim: number; sliding_window: number; index_topk: number; index_n_heads: number;
+    candidate_source_layer: number; candidate_topk_blocks: number; candidate_block_size: number;
     kv_source_layer_ids: number[]; index_source_layer_ids: number[]; compress_ratios: number[] };
 }>;
 const m = () => model('deepseek_v4_1_flash');
@@ -29,12 +30,14 @@ describe('DeepSeek V4.1 static model', () => {
     expect(p.windowSize).toBe(c.sliding_window);
     expect(p.selectedTokens).toBe(c.index_topk);
     expect(p.indexHeads).toBe(c.index_n_heads);
+    expect(p.indexCandidateLimit).toBe(c.candidate_topk_blocks * c.candidate_block_size);
     expect(p.windowBytesPerToken).toBe(c.num_hidden_layers * (c.head_dim + c.head_dim / 32));
     for (const g of p.groups) {
       const within = (layer: number) => layer >= g.firstLayer && layer < g.firstLayer + g.layers;
       expect(g.owners).toBe(c.kv_source_layer_ids.filter(within).length);
       expect(c.compress_ratios.slice(g.firstLayer, g.firstLayer + g.layers).every(r => r === g.compression)).toBe(true);
       expect(g.indexers).toBe(c.index_source_layer_ids.filter(within).length);
+      expect(g.limitedIndexers ?? 0).toBe(c.index_source_layer_ids.filter(layer => within(layer) && layer > c.candidate_source_layer).length);
       expect(c.compress_ratios.slice(g.firstLayer, g.firstLayer + g.layers).every(r => r > 0)).toBe(true);
     }
     expect(model('deepseek_v4_1_flash_1017').kvApproximation).toEqual(m().kvApproximation);
@@ -59,7 +62,8 @@ describe('DeepSeek V4.1 static model', () => {
     const kv = buildKvGeometry(m(), 0.5);
     expect(kv.bytesPerToken).toBe(2.5 * (288 + 68));
     expect(kv.readBytes(4096)).toBe(38 * 288 * 512 + 6.5 * 68 * 4096 + 21120 * 128);
-    const payload = { ...m(), kvApproximation: { ...approx.kvApproximation, fp4ScaleBlocks: undefined } };
+    const { fp4ScaleBlocks, ...withoutScales } = approx.kvApproximation;
+    const payload = { ...m(), kvApproximation: withoutScales };
     expect(kv.bytesPerToken - buildKvGeometry(payload, 0.5).bytesPerToken).toBe(2.5 * (32 + 4));
     expect(buildKvGeometry(m(), 1).bytesPerToken).toBe(2.5 * 640);
     expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
@@ -85,7 +89,8 @@ describe('DeepSeek V4.1 static model', () => {
 
   it('bounds main reads and FLOPs while retaining the whole history and index scan', () => {
     const kv = buildKvGeometry(m(), 0.5);
-    const dense: ModelSpec = { ...m(), kvApproximation: { ...approx.kvApproximation, selectedTokens: undefined } };
+    const { selectedTokens, ...withoutSelection } = approx.kvApproximation;
+    const dense: ModelSpec = { ...m(), kvApproximation: withoutSelection };
     const full = buildKvGeometry(dense, 0.5);
     expect(full.totalBytes(8192)).toBe(kv.totalBytes(8192));
     expect(full.readBytes(8192)).toBeGreaterThan(kv.readBytes(8192));
@@ -101,6 +106,27 @@ describe('DeepSeek V4.1 static model', () => {
     for (const selectedTokens of [0, NaN, -1, 1.5]) {
       expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation, selectedTokens } }, 0.5)).toThrow();
     }
+  });
+
+  it('caps later index scans at 16384 candidates without changing stored capacity', () => {
+    const kv = buildKvGeometry(m(), 0.5);
+    const flat: ModelSpec = { ...m(), kvApproximation: { ...approx.kvApproximation,
+      groups: approx.kvApproximation.groups.map(({ limitedIndexers, ...g }) => g) } };
+    const full = buildKvGeometry(flat, 0.5);
+    for (const n of [0, 8192, 16384, 32768, 1048576]) {
+      expect(kv.totalBytes(n)).toBe(full.totalBytes(n));
+      const savedPositions = 4 * Math.max(0, n - 16384);
+      expect(full.readBytes(n) - kv.readBytes(n)).toBe(savedPositions * 68);
+      expect(attentionQuadFlops(flat, full, n) - attentionQuadFlops(m(), kv, n))
+        .toBe(2 * 32 * 128 * n * savedPositions);
+    }
+    const slope = kv.readBytes(1048576) - kv.readBytes(1048575);
+    expect(slope).toBe(2.5 * 68); // three half-length encoder scans + first full decoder scan
+    for (const limitedIndexers of [-1, 5, 1.5]) {
+      expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
+        groups: [{ firstLayer: 20, layers: 20, owners: 1, indexers: 5, limitedIndexers }] } }, 0.5)).toThrow();
+    }
+    expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation, indexCandidateLimit: 0 } }, 0.5)).toThrow();
   });
 
   it('replicates latent caches across TP and EP and conservatively places PP copies', () => {
