@@ -143,6 +143,9 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
       if (!Number.isFinite(value) || value <= 0) invalid('KV dimensions and window coefficients must be positive');
     }
     if (!approx.groups.length) invalid('KV groups must not be empty');
+    for (const value of [approx.selectedTokens, approx.indexHeads]) {
+      if (value !== undefined && (!Number.isInteger(value) || value <= 0)) invalid('Sparse top-k and index heads must be positive integers');
+    }
     let end = 0;
     for (const group of approx.groups) {
       const { firstLayer, layers, owners, indexers } = group;
@@ -163,7 +166,8 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
     const indexBytes = approx.indexDim * bKv + (bKv === 0.5 && blocks ? Math.ceil(approx.indexDim / blocks.index) : 0);
     const growing = approx.groups.reduce((sum, g) => sum + g.owners * (mainBytes + indexBytes) / (g.compression ?? 1), 0);
     const windowBytes = (s: number) => approx.windowBytesPerToken * Math.min(s, approx.windowSize);
-    const reads = (s: number) => approx.groups.reduce((sum, g) => sum + g.layers * mainBytes * s / (g.compression ?? 1), 0);
+    const reads = (s: number) => approx.groups.reduce((sum, g) => sum + g.layers * mainBytes *
+      Math.min(s / (g.compression ?? 1), approx.selectedTokens ?? Infinity), 0);
     const scans = (s: number) => approx.groups.reduce((sum, g) => sum + g.indexers * indexBytes * s / (g.compression ?? 1), 0);
     const check = (s: number) => {
       if (!Number.isFinite(s) || s < 0) invalid(`Invalid sequence length ${s}`);
@@ -222,6 +226,15 @@ export function attentionQuadFlops(model: ModelSpec, kv: KvGeometry, seqLen: num
     );
   }
   const n = seqLen;
+  const approx = model.kvApproximation;
+  if (approx?.selectedTokens !== undefined) {
+    const windowPositions = model.layers * n * Math.min(n, approx.windowSize);
+    const mainPositions = approx.groups.reduce((sum, g) => sum + g.layers * n *
+      Math.min(n / (g.compression ?? 1), approx.selectedTokens!), 0);
+    const indexPositions = approx.groups.reduce((sum, g) => sum + g.indexers * n * n / (g.compression ?? 1), 0);
+    return 4 * qDim * (windowPositions + mainPositions) +
+      2 * (approx.indexHeads ?? 0) * approx.indexDim * indexPositions;
+  }
   const globalPart = kv.globalLayers * n * n;
   const localPart =
     kv.localLayers * n * (kv.slidingWindow > 0 ? Math.min(n, kv.slidingWindow) : n);

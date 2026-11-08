@@ -4,13 +4,13 @@ import { model } from '../src/data/models';
 import { gpu } from '../src/data/gpus/nvidia';
 import { DEEPSEEK_V41_APPROXIMATION as approx } from '../src/data/models/approximations';
 import type { ModelSpec, SystemSpec } from '../src/core/types';
-import { buildKvGeometry, deriveConstants } from '../src/core/model';
+import { attentionQuadFlops, buildKvGeometry, deriveConstants } from '../src/core/model';
 import { evaluate } from '../src/core/metrics';
 import { unwrap } from '../src/core/errors';
 
 const sources = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v41-configs.json', import.meta.url), 'utf8')) as Record<string, {
   revision: string;
-  config: { num_hidden_layers: number; head_dim: number; index_head_dim: number; sliding_window: number;
+  config: { num_hidden_layers: number; head_dim: number; index_head_dim: number; sliding_window: number; index_topk: number; index_n_heads: number;
     kv_source_layer_ids: number[]; index_source_layer_ids: number[]; compress_ratios: number[] };
 }>;
 const m = () => model('deepseek_v4_1_flash');
@@ -27,6 +27,8 @@ describe('DeepSeek V4.1 static model', () => {
     expect(p.mainDim).toBe(c.head_dim);
     expect(p.indexDim).toBe(c.index_head_dim);
     expect(p.windowSize).toBe(c.sliding_window);
+    expect(p.selectedTokens).toBe(c.index_topk);
+    expect(p.indexHeads).toBe(c.index_n_heads);
     expect(p.windowBytesPerToken).toBe(c.num_hidden_layers * (c.head_dim + c.head_dim / 32));
     for (const g of p.groups) {
       const within = (layer: number) => layer >= g.firstLayer && layer < g.firstLayer + g.layers;
@@ -46,7 +48,7 @@ describe('DeepSeek V4.1 static model', () => {
     const s = 4096;
     expect(shared.bytesPerToken).toBe(2.5 * (512 + 128) * 2);
     expect(shared.totalBytes(s)).toBe(shared.bytesPerToken * s + 21120 * 128);
-    expect(shared.readBytes(s)).toBe((29 * 512 + 6.5 * 128) * 2 * s + 21120 * 128);
+    expect(shared.readBytes(s)).toBe(38 * 512 * 512 * 2 + 6.5 * 128 * 2 * s + 21120 * 128);
     expect(unshared.totalBytes(s)).toBeGreaterThan(shared.totalBytes(s));
     expect(shared.totalBytes(0)).toBe(0);
     expect(shared.readBytes(0)).toBe(0);
@@ -56,7 +58,7 @@ describe('DeepSeek V4.1 static model', () => {
   it('counts FP4 scales in capacity and every consumer read', () => {
     const kv = buildKvGeometry(m(), 0.5);
     expect(kv.bytesPerToken).toBe(2.5 * (288 + 68));
-    expect(kv.readBytes(4096)).toBe((29 * 288 + 6.5 * 68) * 4096 + 21120 * 128);
+    expect(kv.readBytes(4096)).toBe(38 * 288 * 512 + 6.5 * 68 * 4096 + 21120 * 128);
     const payload = { ...m(), kvApproximation: { ...approx.kvApproximation, fp4ScaleBlocks: undefined } };
     expect(kv.bytesPerToken - buildKvGeometry(payload, 0.5).bytesPerToken).toBe(2.5 * (32 + 4));
     expect(buildKvGeometry(m(), 1).bytesPerToken).toBe(2.5 * 640);
@@ -78,6 +80,26 @@ describe('DeepSeek V4.1 static model', () => {
     for (const compression of [0, -1, NaN, 1.5]) {
       expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
         groups: approx.kvApproximation.groups.map(g => ({ ...g, compression })) } }, 0.5)).toThrow();
+    }
+  });
+
+  it('bounds main reads and FLOPs while retaining the whole history and index scan', () => {
+    const kv = buildKvGeometry(m(), 0.5);
+    const dense: ModelSpec = { ...m(), kvApproximation: { ...approx.kvApproximation, selectedTokens: undefined } };
+    const full = buildKvGeometry(dense, 0.5);
+    expect(full.totalBytes(8192)).toBe(kv.totalBytes(8192));
+    expect(full.readBytes(8192)).toBeGreaterThan(kv.readBytes(8192));
+    expect(kv.readBytes(8192) - kv.readBytes(4096)).toBe(6.5 * 68 * 4096);
+    expect(kv.readBytes(512)).toBe(18 * 288 * 256 + 20 * 288 * 512 + 6.5 * 68 * 512 + 21120 * 128);
+    for (const n of [0, 1, 512, 4096]) {
+      const main = n * (18 * Math.min(n / 2, 512) + 20 * Math.min(n, 512));
+      const window = 40 * n * Math.min(n, 128);
+      const index = 2 * 32 * 128 * 6.5 * n * n;
+      expect(attentionQuadFlops(m(), kv, n)).toBe(4 * 64 * 512 * (main + window) + index);
+    }
+    expect(unwrap(evaluate(spec())).prefill.flops).toBe(2 * (4096 * 32e9 + attentionQuadFlops(m(), kv, 4096)));
+    for (const selectedTokens of [0, NaN, -1, 1.5]) {
+      expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation, selectedTokens } }, 0.5)).toThrow();
     }
   });
 

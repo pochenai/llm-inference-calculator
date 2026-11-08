@@ -328,6 +328,18 @@ Compared with four uncompressed banks (1424 B/token), encoder compression reduce
 Consumer reads and index scans use compressed position counts too; windows retain original-token positions.
 Sequence positions are fractional averages, including short/odd lengths, rather than exact compressor rounding/state.
 
+### V4.1 Sparse Main Attention
+
+`selectedTokens=512` caps each main-attention consumer at `min(S/compression,512)` compressed entries.
+All 40 layers also read `min(S,128)` window entries. This reduces decode HBM reads, not retained global capacity.
+Main/index reads include their FP4 scales. Index keys still require scans independently of main top-k reads.
+
+For prefill, with query dimension `qDim`, the attention work for each group is
+`4*qDim*layers*N*min(N/compression,512)`, plus `4*qDim*40*N*min(N,128)` for windows.
+Selection adds `2*indexHeads*indexDim*sum(indexers*N*N/compression)` FLOPs, so sparse attention does not erase indexer work.
+Like ordinary attention in this calculator, this is a rectangular operation-count approximation rather than an exact causal triangle.
+Top-k sorting, extra collective latency, index buffers, compressor state and kernel-specific overhead remain omitted.
+
 ## 4. VRAM Capacity Modeling
 
 In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.

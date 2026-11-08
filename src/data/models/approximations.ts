@@ -11,5 +11,7 @@ export const DEEPSEEK_V41_APPROXIMATION = {
     ],
     windowBytesPerToken: 40 * (512 + 512 / 32),
     windowSize: 128,
+    selectedTokens: 512,
+    indexHeads: 32,
   },
 };

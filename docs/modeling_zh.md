@@ -320,6 +320,18 @@ Encoder 每个缓存条目代表 2 个原始位置（`compression=2`），Decode
 消费层读取和 index 扫描同样使用压缩后位置数；滑窗仍按原始 token 位置计算。
 短序列、奇数长度也采用连续平均位置数，不模拟 compressor 的精确取整和中间状态。
 
+### V4.1 稀疏主注意力
+
+`selectedTokens=512` 将每个主注意力消费层的读取限制为 `min(S/compression,512)` 个压缩条目。
+40 层还各读取 `min(S,128)` 个滑窗位置。减少的是 decode HBM 读取，不减少全局缓存保留容量。
+主 KV 和 index 读取均包含 FP4 scales；主注意力只读 top-k 不意味着索引扫描消失。
+
+Prefill 中每组主注意力工作量为 `4*qDim*layers*N*min(N/compression,512)`，
+另加滑窗的 `4*qDim*40*N*min(N,128)`。索引选择额外计入
+`2*indexHeads*indexDim*sum(indexers*N*N/compression)` FLOPs。
+与普通注意力公式一致，采用矩形操作量近似，不精确累计 causal 三角。
+不含 top-k 排序、额外 collective 延迟、index 缓冲、compressor 状态和内核开销。
+
 ## 4. VRAM 容量建模
 
 以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。

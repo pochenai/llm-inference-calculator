@@ -63,6 +63,8 @@ export interface ModelSpec {
     }[];
     windowBytesPerToken: number; // native-format window state summed over all layers
     windowSize: number;
+    selectedTokens?: number; // main attention reads top-k compressed entries, not the whole bank
+    indexHeads?: number; // query heads for sparse-index selection FLOPs
   };
   ngramParamsB?: number; // N-gram module params (not transformer; adds to VRAM but not FLOPs)
   maxCtx: number;
