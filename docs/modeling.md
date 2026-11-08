@@ -309,6 +309,16 @@ by the busiest stage's layer count. This can overestimate PP capacity/reads, and
 DP splits batch per replica; PD transfers unique logical caches before target placement.
 Coefficients are static, without new UI options or an execution-graph simulator.
 
+### V4.1 FP4 Storage and Scale Bytes
+
+Growing main KV stores 512 FP4 values plus one scale byte per 16 values: `512/2+512/16=288` bytes/entry.
+Index K stores 128 FP4 values plus one scale byte per 32: `128/2+128/32=68` bytes/entry.
+`fp4ScaleBlocks` includes these bytes in both resident capacity and HBM reads; window state remains native FP8.
+The same packed-byte estimate applies to the UI's INT4 choice; it does not claim native INT4 kernel support.
+Other KV precision choices use their payload bytes without extra scales. Weight precision is unchanged.
+Block rounding is applied to channels; allocator alignment and temporary dequantization buffers are omitted.
+See the pinned revision's [quantization implementation](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py).
+
 ## 4. VRAM Capacity Modeling
 
 In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.

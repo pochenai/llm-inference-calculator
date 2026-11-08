@@ -4,6 +4,7 @@ export const DEEPSEEK_V41_APPROXIMATION = {
   kvApproximation: {
     mainDim: 512,
     indexDim: 128,
+    fp4ScaleBlocks: { main: 16, index: 32 },
     groups: [
       { firstLayer: 2, layers: 18, owners: 3, indexers: 3 },
       { firstLayer: 20, layers: 20, owners: 1, indexers: 5 },

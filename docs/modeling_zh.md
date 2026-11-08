@@ -302,6 +302,15 @@ PP 各 stage 保守保留全部增长缓存和 index 扫描；滑窗和消费层
 这可能高估 PP 容量与读取，且不含跨 stage 缓存传输。DP 按副本分 batch；PD 按放置前唯一逻辑缓存传输。
 使用静态系数，不新增 UI 选项，不模拟执行图。
 
+### V4.1 FP4 存储与 Scale 字节
+
+增长主 KV 每条保存 512 个 FP4 值，每 16 元素一个 scale 字节：`512/2+512/16=288` 字节。
+Index K 保存 128 个 FP4 值，每 32 元素一个 scale 字节：`128/2+128/32=68` 字节。
+`fp4ScaleBlocks` 将 scales 同时计入驻留容量与 HBM 读取，滑窗保持原生 FP8。
+UI 的 INT4 选择采用同样的打包字节估算，不代表原生 INT4 内核支持。其他 KV 精度仅按 payload 字节计算，不附加 scales；权重精度不变。
+通道按量化块取整，不含 allocator 对齐和临时反量化缓冲。
+依据固定版本的[量化实现](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py)。
+
 ## 4. VRAM 容量建模
 
 以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。

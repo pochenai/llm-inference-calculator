@@ -53,6 +53,7 @@ export interface ModelSpec {
   kvApproximation?: {
     mainDim: number;
     indexDim: number;
+    fp4ScaleBlocks?: { main: number; index: number }; // one byte of scale per block
     groups: {
       firstLayer: number;
       layers: number; // main-KV consumers, distinct from cache owners and index evaluations

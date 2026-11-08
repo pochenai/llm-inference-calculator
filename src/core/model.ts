@@ -152,8 +152,12 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
       }
       end = firstLayer + layers;
     }
-    const mainBytes = approx.mainDim * bKv;
-    const indexBytes = approx.indexDim * bKv;
+    const blocks = approx.fp4ScaleBlocks;
+    if (blocks && [blocks.main, blocks.index].some(v => !Number.isInteger(v) || v <= 0)) {
+      invalid('FP4 scale block sizes must be positive integers');
+    }
+    const mainBytes = approx.mainDim * bKv + (bKv === 0.5 && blocks ? Math.ceil(approx.mainDim / blocks.main) : 0);
+    const indexBytes = approx.indexDim * bKv + (bKv === 0.5 && blocks ? Math.ceil(approx.indexDim / blocks.index) : 0);
     const growing = approx.groups.reduce((sum, g) => sum + g.owners * (mainBytes + indexBytes), 0);
     const windowBytes = (s: number) => approx.windowBytesPerToken * Math.min(s, approx.windowSize);
     const reads = (s: number) => approx.groups.reduce((sum, g) => sum + g.layers * mainBytes * s, 0);

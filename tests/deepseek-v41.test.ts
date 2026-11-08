@@ -52,6 +52,17 @@ describe('DeepSeek V4.1 static model', () => {
     expect(() => shared.totalBytes(-1)).toThrow();
   });
 
+  it('counts FP4 scales in capacity and every consumer read', () => {
+    const kv = buildKvGeometry(m(), 0.5);
+    expect(kv.bytesPerToken).toBe(4 * (288 + 68));
+    expect(kv.readBytes(4096)).toBe((38 * 288 + 8 * 68) * 4096 + 21120 * 128);
+    const payload = { ...m(), kvApproximation: { ...approx.kvApproximation, fp4ScaleBlocks: undefined } };
+    expect(kv.bytesPerToken - buildKvGeometry(payload, 0.5).bytesPerToken).toBe(4 * (32 + 4));
+    expect(buildKvGeometry(m(), 1).bytesPerToken).toBe(4 * 640);
+    expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
+      fp4ScaleBlocks: { main: 0, index: 32 } } }, 0.5)).toThrow();
+  });
+
   it('replicates latent caches across TP and EP and conservatively places PP copies', () => {
     const kv = buildKvGeometry(m(), 2);
     for (const tp of [1, 2, 4, 8]) for (const ep of [1, tp]) {
