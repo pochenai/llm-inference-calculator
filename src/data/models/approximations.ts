@@ -6,8 +6,8 @@ export const DEEPSEEK_V41_APPROXIMATION = {
     indexDim: 128,
     fp4ScaleBlocks: { main: 16, index: 32 },
     groups: [
-      { firstLayer: 2, layers: 18, owners: 3, indexers: 3 },
-      { firstLayer: 20, layers: 20, owners: 1, indexers: 5 },
+      { firstLayer: 2, layers: 18, owners: 3, indexers: 3, compression: 2 },
+      { firstLayer: 20, layers: 20, owners: 1, indexers: 5, compression: 1 },
     ],
     windowBytesPerToken: 40 * (512 + 512 / 32),
     windowSize: 128,

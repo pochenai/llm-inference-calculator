@@ -311,6 +311,15 @@ UI 的 INT4 选择采用同样的打包字节估算，不代表原生 INT4 内�
 通道按量化块取整，不含 allocator 对齐和临时反量化缓冲。
 依据固定版本的[量化实现](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py)。
 
+### V4.1 Encoder 序列压缩
+
+Encoder 每个缓存条目代表 2 个原始位置（`compression=2`），Decoder 的比例为 1。
+唯一增长缓存为 `sum(owners/compression)*(mainBytes+indexBytes)*S`。
+原生 FP4 加 scales 下为 `(3/2+1)*(288+68)*S=890*S` 字节，滑窗另计。
+相比 4 份未压缩缓存的 1424 B/token，Encoder 序列压缩使增长容量减少 37.5%。
+消费层读取和 index 扫描同样使用压缩后位置数；滑窗仍按原始 token 位置计算。
+短序列、奇数长度也采用连续平均位置数，不模拟 compressor 的精确取整和中间状态。
+
 ## 4. VRAM 容量建模
 
 以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。

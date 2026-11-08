@@ -31,6 +31,7 @@ describe('DeepSeek V4.1 static model', () => {
     for (const g of p.groups) {
       const within = (layer: number) => layer >= g.firstLayer && layer < g.firstLayer + g.layers;
       expect(g.owners).toBe(c.kv_source_layer_ids.filter(within).length);
+      expect(c.compress_ratios.slice(g.firstLayer, g.firstLayer + g.layers).every(r => r === g.compression)).toBe(true);
       expect(g.indexers).toBe(c.index_source_layer_ids.filter(within).length);
       expect(c.compress_ratios.slice(g.firstLayer, g.firstLayer + g.layers).every(r => r > 0)).toBe(true);
     }
@@ -43,9 +44,9 @@ describe('DeepSeek V4.1 static model', () => {
       groups: approx.kvApproximation.groups.map(g => ({ ...g, owners: g.layers, indexers: g.layers })) } };
     const unshared = buildKvGeometry(independent, 2);
     const s = 4096;
-    expect(shared.bytesPerToken).toBe(4 * (512 + 128) * 2);
+    expect(shared.bytesPerToken).toBe(2.5 * (512 + 128) * 2);
     expect(shared.totalBytes(s)).toBe(shared.bytesPerToken * s + 21120 * 128);
-    expect(shared.readBytes(s)).toBe((38 * 512 + 8 * 128) * 2 * s + 21120 * 128);
+    expect(shared.readBytes(s)).toBe((29 * 512 + 6.5 * 128) * 2 * s + 21120 * 128);
     expect(unshared.totalBytes(s)).toBeGreaterThan(shared.totalBytes(s));
     expect(shared.totalBytes(0)).toBe(0);
     expect(shared.readBytes(0)).toBe(0);
@@ -54,13 +55,30 @@ describe('DeepSeek V4.1 static model', () => {
 
   it('counts FP4 scales in capacity and every consumer read', () => {
     const kv = buildKvGeometry(m(), 0.5);
-    expect(kv.bytesPerToken).toBe(4 * (288 + 68));
-    expect(kv.readBytes(4096)).toBe((38 * 288 + 8 * 68) * 4096 + 21120 * 128);
+    expect(kv.bytesPerToken).toBe(2.5 * (288 + 68));
+    expect(kv.readBytes(4096)).toBe((29 * 288 + 6.5 * 68) * 4096 + 21120 * 128);
     const payload = { ...m(), kvApproximation: { ...approx.kvApproximation, fp4ScaleBlocks: undefined } };
-    expect(kv.bytesPerToken - buildKvGeometry(payload, 0.5).bytesPerToken).toBe(4 * (32 + 4));
-    expect(buildKvGeometry(m(), 1).bytesPerToken).toBe(4 * 640);
+    expect(kv.bytesPerToken - buildKvGeometry(payload, 0.5).bytesPerToken).toBe(2.5 * (32 + 4));
+    expect(buildKvGeometry(m(), 1).bytesPerToken).toBe(2.5 * 640);
     expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
       fp4ScaleBlocks: { main: 0, index: 32 } } }, 0.5)).toThrow();
+  });
+
+  it('reproduces 890 bytes/token and changes growing caches without changing windows', () => {
+    const compressed = buildKvGeometry(m(), 0.5);
+    const noCompression = buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
+      groups: approx.kvApproximation.groups.map(g => ({ ...g, compression: 1 })) } }, 0.5);
+    expect(compressed.bytesPerToken).toBe(890);
+    expect(noCompression.bytesPerToken).toBe(1424);
+    expect(compressed.totalBytes(4096)).toBe(890 * 4096 + 2703360);
+    expect(compressed.totalBytes(8192) - compressed.totalBytes(4096)).toBe(890 * 4096);
+    expect(compressed.totalBytes(1)).toBe(890 + 21120);
+    expect(compressed.totalBytes(4096) - compressed.bytesPerToken * 4096)
+      .toBe(noCompression.totalBytes(4096) - noCompression.bytesPerToken * 4096);
+    for (const compression of [0, -1, NaN, 1.5]) {
+      expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
+        groups: approx.kvApproximation.groups.map(g => ({ ...g, compression })) } }, 0.5)).toThrow();
+    }
   });
 
   it('replicates latent caches across TP and EP and conservatively places PP copies', () => {

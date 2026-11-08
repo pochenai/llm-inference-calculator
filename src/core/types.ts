@@ -59,6 +59,7 @@ export interface ModelSpec {
       layers: number; // main-KV consumers, distinct from cache owners and index evaluations
       owners: number;
       indexers: number;
+      compression?: number; // sequence positions per compressed entry; default 1
     }[];
     windowBytesPerToken: number; // native-format window state summed over all layers
     windowSize: number;

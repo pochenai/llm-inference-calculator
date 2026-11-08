@@ -319,6 +319,15 @@ Other KV precision choices use their payload bytes without extra scales. Weight 
 Block rounding is applied to channels; allocator alignment and temporary dequantization buffers are omitted.
 See the pinned revision's [quantization implementation](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/model.py).
 
+### V4.1 Encoder Sequence Compression
+
+Each encoder bank represents two original positions per entry (`compression=2`); the decoder bank has ratio 1.
+Unique growing capacity is `sum(owners/compression)*(mainBytes+indexBytes)*S`.
+With native FP4 and scales this is `(3/2+1)*(288+68)*S=890*S` bytes, separately from window state.
+Compared with four uncompressed banks (1424 B/token), encoder compression reduces growing capacity by 37.5%.
+Consumer reads and index scans use compressed position counts too; windows retain original-token positions.
+Sequence positions are fractional averages, including short/odd lengths, rather than exact compressor rounding/state.
+
 ## 4. VRAM Capacity Modeling
 
 In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.

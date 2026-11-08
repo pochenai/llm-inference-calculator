@@ -151,6 +151,9 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
         invalid('KV groups must be ordered, non-overlapping and have valid owner/indexer/consumer counts');
       }
       end = firstLayer + layers;
+      if (group.compression !== undefined && (!Number.isInteger(group.compression) || group.compression < 1)) {
+        invalid('KV sequence compression must be a positive integer');
+      }
     }
     const blocks = approx.fp4ScaleBlocks;
     if (blocks && [blocks.main, blocks.index].some(v => !Number.isInteger(v) || v <= 0)) {
@@ -158,10 +161,10 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
     }
     const mainBytes = approx.mainDim * bKv + (bKv === 0.5 && blocks ? Math.ceil(approx.mainDim / blocks.main) : 0);
     const indexBytes = approx.indexDim * bKv + (bKv === 0.5 && blocks ? Math.ceil(approx.indexDim / blocks.index) : 0);
-    const growing = approx.groups.reduce((sum, g) => sum + g.owners * (mainBytes + indexBytes), 0);
+    const growing = approx.groups.reduce((sum, g) => sum + g.owners * (mainBytes + indexBytes) / (g.compression ?? 1), 0);
     const windowBytes = (s: number) => approx.windowBytesPerToken * Math.min(s, approx.windowSize);
-    const reads = (s: number) => approx.groups.reduce((sum, g) => sum + g.layers * mainBytes * s, 0);
-    const scans = (s: number) => approx.groups.reduce((sum, g) => sum + g.indexers * indexBytes * s, 0);
+    const reads = (s: number) => approx.groups.reduce((sum, g) => sum + g.layers * mainBytes * s / (g.compression ?? 1), 0);
+    const scans = (s: number) => approx.groups.reduce((sum, g) => sum + g.indexers * indexBytes * s / (g.compression ?? 1), 0);
     const check = (s: number) => {
       if (!Number.isFinite(s) || s < 0) invalid(`Invalid sequence length ${s}`);
     };
