@@ -4,7 +4,7 @@
 import type { Calibration } from './calibration';
 import { exposedComm } from './calibration';
 import type { GpuSpec, Interconnect, ModelSpec, ParallelLayout, Workload } from './types';
-import { B_ACT } from './types';
+import { B_ACT, BYTES_PER_PARAM } from './types';
 import type { DerivedConstants } from './model';
 import { attentionQuadFlops } from './model';
 import { peakFlopsOf } from './hardware';
@@ -163,6 +163,13 @@ export function decodeStepTime(inp: PhaseInput, sHistoryOverride?: number): Deco
       (coverage * derived.wExpertBytes) / sf.weightExpert;
   } else {
     weightsReadBytes = derived.wBytesTotal / sf.weightNonExpert;
+  }
+
+  if (model.ngramLookupParamsPerToken !== undefined) {
+    const bytesPerParam = BYTES_PER_PARAM[inp.weightQuant];
+    const tableBytes = model.ngramParamsB! * 1e9 * bytesPerParam;
+    const lookupBytes = Math.min(tableBytes, B * model.ngramLookupParamsPerToken * bytesPerParam);
+    weightsReadBytes += (lookupBytes - tableBytes) / sf.weightNonExpert;
   }
 
   const kvReadBytes = derived.kv.readBytesPerGpu(sHistory, layout) * B;

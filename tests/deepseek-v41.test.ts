@@ -14,6 +14,7 @@ import { peakFlopsOf, resolveInterconnect } from '../src/core/hardware';
 const sources = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v41-configs.json', import.meta.url), 'utf8')) as Record<string, {
   revision: string;
   config: { num_hidden_layers: number; head_dim: number; index_head_dim: number; sliding_window: number; index_topk: number; index_n_heads: number;
+    engram_layer_ids: number[]; engram_max_ngram_size: number; engram_n_heads: number; engram_head_dim: number;
     candidate_source_layer: number; candidate_topk_blocks: number; candidate_block_size: number;
     kv_source_layer_ids: number[]; index_source_layer_ids: number[]; compress_ratios: number[] };
 }>;
@@ -32,6 +33,7 @@ function spec(over: Partial<SystemSpec> = {}): SystemSpec {
 describe('DeepSeek V4.1 static model', () => {
   it.each(Object.entries(sources))('%s cache groups match the pinned official configuration', (_, { config: c }) => {
     const p = approx.kvApproximation;
+    expect(approx.ngramLookupParamsPerToken).toBe(c.engram_layer_ids.length * (c.engram_max_ngram_size - 1) * c.engram_n_heads * c.engram_head_dim);
     expect(p.mainDim).toBe(c.head_dim);
     expect(p.indexDim).toBe(c.index_head_dim);
     expect(p.windowSize).toBe(c.sliding_window);
@@ -187,6 +189,25 @@ describe('DeepSeek V4.1 static model', () => {
       const r = evaluate(spec({ model: { ...m(), ced } }));
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).toBe('invalid-model-approximation');
+    }
+  });
+
+  it('keeps Engram resident while charging only row lookups to decode bandwidth', () => {
+    const s = spec();
+    const current = unwrap(evaluate(s));
+    const { ngramLookupParamsPerToken, ...denseRead } = s.model;
+    const legacy = unwrap(evaluate({ ...s, model: denseRead }));
+    expect(current.memory.weightsBytes).toBe(748e9 * 2 / 8);
+    expect(current.memory.weightsBytes).toBe(legacy.memory.weightsBytes);
+    expect(legacy.decode.weightsReadBytes - current.decode.weightsReadBytes)
+      .toBeCloseTo((196e9 - 2 * 12288) * 2 / 8, -3);
+    const cap = unwrap(evaluate({ ...s, model: { ...s.model, ngramLookupParamsPerToken: 196e9 } }));
+    expect(cap.decode.weightsReadBytes).toBe(legacy.decode.weightsReadBytes);
+    for (const patch of [{ ngramLookupParamsPerToken: 0 }, { ngramLookupParamsPerToken: NaN },
+      { ngramLookupParamsPerToken: -1 }, { ngramParamsB: 0 }]) {
+      const result = evaluate({ ...s, model: { ...s.model, ...patch } });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe('invalid-model-approximation');
     }
   });
 

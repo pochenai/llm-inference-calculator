@@ -74,6 +74,7 @@ export interface ModelSpec {
     indexCandidateLimit?: number; // candidate blocks * positions per block
   };
   ngramParamsB?: number; // N-gram module params (not transformer; adds to VRAM but not FLOPs)
+  ngramLookupParamsPerToken?: number; // row lookup elements; absent = legacy dense-read estimate
   maxCtx: number;
   hf?: string; // HuggingFace model URL
 }

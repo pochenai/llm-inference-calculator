@@ -361,6 +361,15 @@ PP 激活传输保守使用完整 prompt 大小，不模拟流水线气泡、重
 EP 继续采用已有共享 rank 的 MoE 模型（`GPU 数=TP*PP*DP`、`expert TP=TP/EP`）；
 CED 不会按 prefill 激活比例削减驻留专家权重。Decode 权重读取与通信仍按全部 40 层计算。
 
+### V4.1 Engram 查表带宽
+
+196B Engram 表仍全量驻留，随非专家权重分片。按固定配置，每 token 查表元素数为
+`2 层 * 3 种 N-gram 阶数 * 8 heads * 256 维 = 12288`。
+Decode 将整表读取替换为每 rank 的 `min(tableBytes,B*12288*b_weight)/(TP*PP)` 字节。
+这不减少显存容量和 Transformer FLOPs。未配置 `ngramLookupParamsPerToken` 的模型保持原公式。
+不模拟查表去重、局部性、主机卸载/预取、表 scale 字节和缓存命中性能；
+权重仍使用用户选择的统一精度，不复现原生混合格式。
+
 ## 4. VRAM 容量建模
 
 以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。

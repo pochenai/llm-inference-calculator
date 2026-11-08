@@ -371,6 +371,15 @@ No pipeline bubbles, replay scheduling, extra indexer collectives, prefix-hit re
 EP remains the existing shared-rank MoE model (`GPUs=TP*PP*DP`, `expert TP=TP/EP`); CED never divides
 resident expert weights by the prefill activation ratio. Weight reads and decode communication retain all 40 layers.
 
+### V4.1 Engram Lookup Bandwidth
+
+The 196B Engram table remains fully resident and sharded with non-expert weights. Per-token lookup elements are
+`2 layers * 3 N-gram orders * 8 heads * 256 dimensions = 12288`, derived from the pinned configuration.
+Decode replaces the table's dense read with `min(tableBytes,B*12288*b_weight)/(TP*PP)` bytes per rank.
+This does not reduce VRAM or transformer FLOPs. Models without `ngramLookupParamsPerToken` keep the legacy formula.
+No lookup deduplication, locality, host offload/prefetch, table scale bytes or cache-hit performance is modeled;
+weight precision remains the user's uniform choice rather than reproducing native mixed formats.
+
 ## 4. VRAM Capacity Modeling
 
 In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.

@@ -320,6 +320,11 @@ export function deriveConstants(
   weightQuant: QuantPrecision,
   kvQuant: QuantPrecision,
 ): DerivedConstants {
+  if (model.ngramLookupParamsPerToken !== undefined &&
+      (!Number.isInteger(model.ngramLookupParamsPerToken) || model.ngramLookupParamsPerToken <= 0 ||
+       !Number.isFinite(model.ngramParamsB) || !(model.ngramParamsB! > 0))) {
+    throw new CalcError('invalid-model-approximation', 'N-gram lookups require positive row elements and resident table size');
+  }
   const bW = BYTES_PER_PARAM[weightQuant];
   const bKv = BYTES_PER_PARAM[kvQuant];
 
