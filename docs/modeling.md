@@ -294,6 +294,21 @@ Sparse indexer buffers/selection, and V4.1 CED/CSA2/SWA replay plus phase-specif
 remain explicitly approximate.
 
 
+### DeepSeek V4.1: Shared Latent Banks
+
+V4.1/1017 use `kvApproximation` in `src/data/models/approximations.ts`.
+The [pinned official configuration](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/config.json)
+contains three encoder cache owners for 18 consumers and one decoder owner for 20 consumers.
+Eight index evaluations read four shared index-K banks. Capacity counts owners; main attention reads count consumers.
+The two remaining layers use only sliding windows. All 40 windows retain native FP8 plus one scale per 32 elements:
+`40*(512+512/32)*min(S,128)` bytes. This fixed window format is independent of the growing-cache precision.
+
+Latent banks replicate across TP ranks; EP partitions expert weights within TP (`expert TP=TP/EP`), not KV.
+Each PP stage conservatively retains all global banks/index scans; window state and consumer reads are apportioned
+by the busiest stage's layer count. This can overestimate PP capacity/reads, and excludes cross-stage cache traffic.
+DP splits batch per replica; PD transfers unique logical caches before target placement.
+Coefficients are static, without new UI options or an execution-graph simulator.
+
 ## 4. VRAM Capacity Modeling
 
 In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.

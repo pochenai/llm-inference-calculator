@@ -288,6 +288,20 @@ PD 传输量暂按唯一逻辑缓存计算，不包含目标 TP/PP 内部分发�
 Sparse indexer 缓冲、稀疏读取选择、V4.1 的 CED/CSA2/SWA replay 和分阶段计算量仍保留近似标记。
 
 
+### DeepSeek V4.1：共享 latent 缓存
+
+V4.1/1017 采用 `src/data/models/approximations.ts` 的 `kvApproximation`。
+[固定版本官方配置](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/314113f8a7dadb388215396ba5fbee2c610a04d6/inference/config.json)
+中，Encoder 的 18 个消费层共用 3 份缓存，Decoder 的 20 个消费层共用 1 份缓存。
+8 次索引计算读取 4 份共享 index K；容量按所有者去重，主注意力读取按消费层累计。
+其余 2 层只有滑窗。40 层滑窗均保留原生 FP8，每 32 元素一个 scale：
+`40*(512+512/32)*min(S,128)` 字节，不随增长缓存精度选择变化。
+
+Latent 缓存在 TP rank 间复制；EP 在 TP 内划分专家权重（`expert TP=TP/EP`），不切分 KV。
+PP 各 stage 保守保留全部增长缓存和 index 扫描；滑窗和消费层读取按最忙 stage 的层数分配。
+这可能高估 PP 容量与读取，且不含跨 stage 缓存传输。DP 按副本分 batch；PD 按放置前唯一逻辑缓存传输。
+使用静态系数，不新增 UI 选项，不模拟执行图。
+
 ## 4. VRAM 容量建模
 
 以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。

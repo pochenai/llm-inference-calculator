@@ -50,6 +50,18 @@ export interface ModelSpec {
     layerTypes: ('global' | 'local')[]; // ordered attention layers, same length as layers
     tpReplicated?: boolean; // e.g. shared MLA latent is replicated across TP ranks
   };
+  kvApproximation?: {
+    mainDim: number;
+    indexDim: number;
+    groups: {
+      firstLayer: number;
+      layers: number; // main-KV consumers, distinct from cache owners and index evaluations
+      owners: number;
+      indexers: number;
+    }[];
+    windowBytesPerToken: number; // native-format window state summed over all layers
+    windowSize: number;
+  };
   ngramParamsB?: number; // N-gram module params (not transformer; adds to VRAM but not FLOPs)
   maxCtx: number;
   hf?: string; // HuggingFace model URL

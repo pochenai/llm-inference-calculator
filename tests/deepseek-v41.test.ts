@@ -1,0 +1,101 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { model } from '../src/data/models';
+import { gpu } from '../src/data/gpus/nvidia';
+import { DEEPSEEK_V41_APPROXIMATION as approx } from '../src/data/models/approximations';
+import type { ModelSpec, SystemSpec } from '../src/core/types';
+import { buildKvGeometry, deriveConstants } from '../src/core/model';
+import { evaluate } from '../src/core/metrics';
+import { unwrap } from '../src/core/errors';
+
+const sources = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v41-configs.json', import.meta.url), 'utf8')) as Record<string, {
+  revision: string;
+  config: { num_hidden_layers: number; head_dim: number; index_head_dim: number; sliding_window: number;
+    kv_source_layer_ids: number[]; index_source_layer_ids: number[]; compress_ratios: number[] };
+}>;
+const m = () => model('deepseek_v4_1_flash');
+function spec(over: Partial<SystemSpec> = {}): SystemSpec {
+  return { model: m(), gpu: gpu('h100_sxm'), gpusPerNode: 8, interNodeBwGbps: 50,
+    workload: { batchSize: 2, inputLen: 4096, outputLen: 1024 },
+    layout: { tp: 8, ep: 8, pp: 1, dp: 1 }, weightQuant: 'bf16', kvQuant: 'fp4',
+    flashAttention: true, headroom: 0.1, ...over };
+}
+
+describe('DeepSeek V4.1 static model', () => {
+  it.each(Object.entries(sources))('%s cache groups match the pinned official configuration', (_, { config: c }) => {
+    const p = approx.kvApproximation;
+    expect(p.mainDim).toBe(c.head_dim);
+    expect(p.indexDim).toBe(c.index_head_dim);
+    expect(p.windowSize).toBe(c.sliding_window);
+    expect(p.windowBytesPerToken).toBe(c.num_hidden_layers * (c.head_dim + c.head_dim / 32));
+    for (const g of p.groups) {
+      const within = (layer: number) => layer >= g.firstLayer && layer < g.firstLayer + g.layers;
+      expect(g.owners).toBe(c.kv_source_layer_ids.filter(within).length);
+      expect(g.indexers).toBe(c.index_source_layer_ids.filter(within).length);
+      expect(c.compress_ratios.slice(g.firstLayer, g.firstLayer + g.layers).every(r => r > 0)).toBe(true);
+    }
+    expect(model('deepseek_v4_1_flash_1017').kvApproximation).toEqual(m().kvApproximation);
+  });
+
+  it('deduplicates capacity without deduplicating consumer reads', () => {
+    const shared = buildKvGeometry(m(), 2);
+    const independent: ModelSpec = { ...m(), kvApproximation: { ...approx.kvApproximation,
+      groups: approx.kvApproximation.groups.map(g => ({ ...g, owners: g.layers, indexers: g.layers })) } };
+    const unshared = buildKvGeometry(independent, 2);
+    const s = 4096;
+    expect(shared.bytesPerToken).toBe(4 * (512 + 128) * 2);
+    expect(shared.totalBytes(s)).toBe(shared.bytesPerToken * s + 21120 * 128);
+    expect(shared.readBytes(s)).toBe((38 * 512 + 8 * 128) * 2 * s + 21120 * 128);
+    expect(unshared.totalBytes(s)).toBeGreaterThan(shared.totalBytes(s));
+    expect(shared.totalBytes(0)).toBe(0);
+    expect(shared.readBytes(0)).toBe(0);
+    expect(() => shared.totalBytes(-1)).toThrow();
+  });
+
+  it('replicates latent caches across TP and EP and conservatively places PP copies', () => {
+    const kv = buildKvGeometry(m(), 2);
+    for (const tp of [1, 2, 4, 8]) for (const ep of [1, tp]) {
+      expect(kv.bytesPerGpu(4096, { tp, ep, pp: 1, dp: 1 })).toBe(kv.totalBytes(4096));
+      expect(kv.readBytesPerGpu(4096, { tp, ep, pp: 1, dp: 1 })).toBe(kv.readBytes(4096));
+    }
+    expect(kv.bytesPerGpu(4096, { tp: 4, ep: 2, pp: 2, dp: 1 }))
+      .toBe(kv.bytesPerToken * 4096 + 21120 * 128 / 2);
+    const ep1 = unwrap(evaluate(spec({ layout: { tp: 8, ep: 1, pp: 1, dp: 1 } })));
+    const ep8 = unwrap(evaluate(spec()));
+    expect(ep1.memory.kvBytes).toBe(ep8.memory.kvBytes);
+    expect(ep1.decode.kvReadBytes).toBe(ep8.decode.kvReadBytes);
+    expect(ep1.memory.weightsBytes).toBeCloseTo(ep8.memory.weightsBytes, -3);
+  });
+
+  it('propagates capacity through DP, PD transfer, batch limits and feasibility', () => {
+    const s = spec({ gpu: { ...gpu('h100_sxm'), vramGb: 256 } });
+    const kv = deriveConstants(s.model, s.weightQuant, s.kvQuant).kv;
+    const r = unwrap(evaluate(s));
+    const avg = s.workload.inputLen + s.workload.outputLen / 2;
+    expect(r.memory.kvBytes).toBe(kv.totalBytes(avg) * 2);
+    expect(r.decode.kvReadBytes).toBe(kv.readBytes(avg + 0.5) * 2);
+    const dp = unwrap(evaluate({ ...s, layout: { tp: 8, ep: 8, pp: 1, dp: 2 } }));
+    expect(dp.memory.kvBytes).toBe(r.memory.kvBytes / 2);
+    const pd = unwrap(evaluate({ ...s, disagg: { prefillGpus: 8, decodeGpus: 8,
+      prefillLayout: s.layout, decodeLayout: s.layout, kvTransferOverlap: 0 } }));
+    expect(pd.memoryPrefillPool!.kvBytes).toBe(kv.totalBytes(s.workload.inputLen) * 2);
+    expect(pd.kvTransferExposedMs).toBe(kv.totalBytes(s.workload.inputLen) * 2 / 50e9 * 1e3);
+    const memory = r.memory;
+    const budget = memory.capacityBytes - memory.weightsBytes - memory.overheadBytes;
+    const activation = memory.activationBytes / s.workload.batchSize;
+    expect(memory.bMax).toBe(Math.floor(budget / (kv.totalBytes(avg) + activation)));
+    expect(memory.bMaxFullLen).toBe(Math.floor(budget / (kv.totalBytes(5120) + activation)));
+    expect(unwrap(evaluate({ ...s, workload: { ...s.workload, batchSize: memory.bMax } })).feasible).toBe(true);
+    expect(unwrap(evaluate({ ...s, workload: { ...s.workload, batchSize: memory.bMax + 1 } })).feasible).toBe(false);
+  });
+
+  it('rejects malformed metadata instead of producing plausible NaN results', () => {
+    for (const bad of [NaN, Infinity, -1, 0]) {
+      const r = evaluate(spec({ model: { ...m(), kvApproximation: { ...approx.kvApproximation, mainDim: bad } } }));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.code).toBe('invalid-model-approximation');
+    }
+    const bad = { ...approx.kvApproximation, groups: [{ firstLayer: 20, layers: 21, owners: 1, indexers: 5 }] };
+    expect(() => buildKvGeometry({ ...m(), kvApproximation: bad }, 2)).toThrow();
+  });
+});

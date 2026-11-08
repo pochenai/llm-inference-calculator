@@ -75,6 +75,9 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
   let bytesPerGpu = (s: number, layout: ParallelLayout) => totalBytes(s) / (layout.tp * layout.pp);
   let readBytesPerGpu = (s: number, layout: ParallelLayout) => readBytes(s) / (layout.tp * layout.pp);
   const sharing = model.kvSharing;
+  if (sharing && model.kvApproximation) {
+    throw new CalcError('invalid-model-approximation', 'kvSharing and kvApproximation are mutually exclusive');
+  }
   if (sharing) {
     const { sourceLayers, layerTypes } = sharing;
     const invalid = (reason: string): never => {
@@ -131,10 +134,51 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
     readBytesPerGpu = (s, layout) => placedBytes(s, layout, true);
   }
 
+  const approx = model.kvApproximation;
+  if (approx) {
+    const invalid = (reason: string): never => {
+      throw new CalcError('invalid-model-approximation', `Model '${model.id}': ${reason}`);
+    };
+    for (const value of [approx.mainDim, approx.indexDim, approx.windowBytesPerToken, approx.windowSize]) {
+      if (!Number.isFinite(value) || value <= 0) invalid('KV dimensions and window coefficients must be positive');
+    }
+    if (!approx.groups.length) invalid('KV groups must not be empty');
+    let end = 0;
+    for (const group of approx.groups) {
+      const { firstLayer, layers, owners, indexers } = group;
+      if (![firstLayer, layers, owners, indexers].every(Number.isInteger) || firstLayer < end ||
+          layers <= 0 || owners <= 0 || owners > indexers || indexers > layers || firstLayer + layers > model.layers) {
+        invalid('KV groups must be ordered, non-overlapping and have valid owner/indexer/consumer counts');
+      }
+      end = firstLayer + layers;
+    }
+    const mainBytes = approx.mainDim * bKv;
+    const indexBytes = approx.indexDim * bKv;
+    const growing = approx.groups.reduce((sum, g) => sum + g.owners * (mainBytes + indexBytes), 0);
+    const windowBytes = (s: number) => approx.windowBytesPerToken * Math.min(s, approx.windowSize);
+    const reads = (s: number) => approx.groups.reduce((sum, g) => sum + g.layers * mainBytes * s, 0);
+    const scans = (s: number) => approx.groups.reduce((sum, g) => sum + g.indexers * indexBytes * s, 0);
+    const check = (s: number) => {
+      if (!Number.isFinite(s) || s < 0) invalid(`Invalid sequence length ${s}`);
+    };
+    bytesPerToken = growing;
+    totalBytes = (s) => { check(s); return growing * s + windowBytes(s); };
+    // Latent banks replicate across TP; EP only partitions experts, never these caches.
+    // shortcut: all PP stages retain every global bank/scan; refine if stage placement is modeled.
+    bytesPerGpu = (s, layout) => {
+      check(s);
+      return growing * s + windowBytes(s) * Math.ceil(model.layers / layout.pp) / model.layers;
+    };
+    readBytesPerGpu = (s, layout) => {
+      check(s);
+      return scans(s) + (windowBytes(s) + reads(s)) * Math.ceil(model.layers / layout.pp) / model.layers;
+    };
+  }
+
   return {
     bytesPerToken,
     totalBytes,
-    readBytes,
+    readBytes: approx ? (s) => readBytesPerGpu(s, { tp: 1, pp: 1, ep: 1, dp: 1 }) : readBytes,
     bytesPerGpu,
     readBytesPerGpu,
     fullAttentionLayers: globalLayers + localLayers,
