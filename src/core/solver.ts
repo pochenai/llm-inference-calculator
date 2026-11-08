@@ -1,19 +1,6 @@
-// Automatic parallel-layout resolution.
-//
-// The user fixes the total GPU count plus DP and EP (both default 1); the
-// solver then decides TP and PP. Decision order follows DP => TP => EP => PP:
-//
-//   1. DP and EP come from user input and are sanitized against the GPU
-//      count and model type (clamped to the nearest valid value, with a
-//      human-readable note when that happens).
-//   2. TP candidates are the divisors of the remaining GPUs per DP replica,
-//      capped by gpusPerNode, tried from largest to smallest. PP takes
-//      whatever remains (TP x PP x EP x DP = N_gpu always holds).
-//   3. Each candidate is checked for VRAM feasibility via evaluate().
-//      The chosen layout is the LARGEST TP that fits: maximal sharding is
-//      both the most memory-safe and the lowest-latency default in this
-//      model. Every feasible candidate is returned as well so a UI can
-//      offer the rest as one-click alternatives.
+// Automatic uniform placement: GPUs = TP * PP * DP; EP divides stage TP.
+// User fixes DP/EP. Try largest intra-node TP first, then use PP for the
+// remaining GPUs. Clamp EP to a supported divisor of the replica that fits within one node.
 
 import type { Calibration } from './calibration';
 import { IDEAL } from './calibration';
@@ -27,7 +14,7 @@ export interface SolverInput {
   gpusPerNode: number;
   numGpus: number;
   dp: number; // user-requested DP; sanitized to a divisor of numGpus
-  ep: number; // user-requested EP; sanitized (MoE only, must divide replica)
+  ep: number; // user-requested EP; sanitized (MoE only, must divide stage TP)
   intraNodeBwGbps: number;
   interNodeBwGbps: number;
   workload: Workload;
@@ -45,8 +32,7 @@ export interface SolverInput {
 export interface SolverResult {
   // First feasible layout (largest TP), or null when nothing fits.
   chosen: ParallelLayout | null;
-  // Largest-TP candidate regardless of feasibility; lets a UI render the
-  // memory gap even when the model does not fit at all.
+  // Largest-TP candidate regardless of VRAM feasibility.
   bestEffort: ParallelLayout | null;
   // All feasible candidates, largest TP first.
   feasibleLayouts: ParallelLayout[];
@@ -77,25 +63,23 @@ export function solveParallelLayout(input: SolverInput): SolverResult {
   }
   const perReplica = input.numGpus / dp;
 
-  // EP is MoE-only and must divide the GPUs of one DP replica.
+  // EP is MoE-only and must fit a stage, whose TP is capped by gpusPerNode.
+  const maxTp = largestDivisorAtMost(perReplica, input.gpusPerNode);
   let ep = Math.max(1, Math.floor(input.ep) || 1);
   if (ep > 1 && input.model.type !== 'moe') {
     issues.push(`EP=${ep} requires a MoE model ('${input.model.id}' is dense); using EP=1`);
     ep = 1;
   }
-  if (ep > 1 && perReplica % ep !== 0) {
-    const fixed = largestDivisorAtMost(perReplica, ep);
-    issues.push(`EP=${ep} does not divide ${perReplica} GPUs per DP replica; using EP=${fixed}`);
-    ep = fixed;
+  const supportedEp = largestDivisorAtMost(perReplica, Math.min(ep, input.gpusPerNode));
+  if (ep !== supportedEp) {
+    issues.push(`EP=${ep} must divide stage TP and fit within ${input.gpusPerNode} GPUs per node; using EP=${supportedEp}`);
+    ep = supportedEp;
   }
 
-  // Remainder is split as TP x PP. Candidates: divisors of `rest`, capped at
-  // gpusPerNode, largest TP first.
-  const rest = perReplica / ep;
   const candidates: ParallelLayout[] = [];
-  for (let tp = Math.min(rest, input.gpusPerNode); tp >= 1; tp--) {
-    if (rest % tp !== 0) continue;
-    candidates.push({ tp, pp: rest / tp, ep, dp });
+  for (let tp = maxTp; tp >= 1; tp--) {
+    if (perReplica % tp !== 0 || tp % ep !== 0) continue;
+    candidates.push({ tp, pp: perReplica / tp, ep, dp });
   }
 
   const feasibleLayouts: ParallelLayout[] = [];

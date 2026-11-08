@@ -183,8 +183,8 @@ function AppContent() {
   const setPrefillDp = (v: number) => setState((s) => ({ ...s, prefillDp: v }));
   const setDecodeDp = (v: number) => setState((s) => ({ ...s, decodeDp: v }));
   const setKvOverlap = (v: number) => setState((s) => ({ ...s, kvOverlap: v }));
-  const setDp = (v: number) => setState((s) => ({ ...s, dp: v }));
-  const setEp = (v: number) => setState((s) => ({ ...s, ep: v }));
+  const setDp = (v: number) => setState((s) => ({ ...s, dp: v, layoutOverride: null }));
+  const setEp = (v: number) => setState((s) => ({ ...s, ep: v, layoutOverride: null, prefillLayoutOverride: null, decodeLayoutOverride: null }));
   const setLayoutOverride = (v: ParallelLayout | null) => setState((s) => ({ ...s, layoutOverride: v }));
   const setPrefillLayoutOverride = (v: ParallelLayout | null) => setState((s) => ({ ...s, prefillLayoutOverride: v }));
   const setDecodeLayoutOverride = (v: ParallelLayout | null) => setState((s) => ({ ...s, decodeLayoutOverride: v }));
@@ -329,12 +329,8 @@ function AppContent() {
       model,
       gpu,
       gpusPerNode: nPerNode,
-      // Same bounds as the input layer: <= N, product <= N, and both divide N.
       dp: largestDivisorAtMost(nGpus, Math.min(intOr(dp, 1, 1), nGpus)),
-      ep: largestDivisorAtMost(
-        Math.max(1, Math.floor(nGpus / largestDivisorAtMost(nGpus, Math.min(intOr(dp, 1, 1), nGpus)))),
-        Math.min(intOr(ep, 1, 1), nGpus),
-      ),
+      ep: intOr(ep, 1, 1),
       intraNodeBwGbps: intraBw,
       interNodeBwGbps: interBw,
       workload,
@@ -349,6 +345,7 @@ function AppContent() {
     const autoLayout = solved.chosen ?? solved.bestEffort ?? FALLBACK_LAYOUT;
     const overrideValid =
       layoutOverride !== null &&
+      layoutOverride.ep === solved.ep && layoutOverride.dp === solved.dp &&
       validateLayout(layoutOverride, model, nGpus, nPerNode).length === 0;
     const effectiveLayout = overrideValid && layoutOverride ? layoutOverride : autoLayout;
 
@@ -386,9 +383,11 @@ function AppContent() {
       // Validate override layouts
       const prefillOverrideValid =
         prefillLayoutOverride !== null &&
+        prefillLayoutOverride.ep === prefillSolved.ep && prefillLayoutOverride.dp === prefillSolved.dp &&
         validateLayout(prefillLayoutOverride, model, pN, nPerNode).length === 0;
       const decodeOverrideValid =
         decodeLayoutOverride !== null &&
+        decodeLayoutOverride.ep === decodeSolved.ep && decodeLayoutOverride.dp === decodeSolved.dp &&
         validateLayout(decodeLayoutOverride, model, dN, nPerNode).length === 0;
 
       disagg = {
@@ -436,17 +435,19 @@ function AppContent() {
       spec.speculative = sdConfig;
     }
 
-    const result = evaluate(spec, calibration);
-
     // Calculate override flags for PD disaggregation
     const prefillLayoutIsOverride =
       disaggOn &&
       prefillLayoutOverride !== null &&
+      prefillLayoutOverride.ep === prefillSolved?.ep && prefillLayoutOverride.dp === prefillSolved?.dp &&
       validateLayout(prefillLayoutOverride, model, intOr(prefillGpus, 1, 1), nPerNode).length === 0;
     const decodeLayoutIsOverride =
       disaggOn &&
       decodeLayoutOverride !== null &&
+      decodeLayoutOverride.ep === decodeSolved?.ep && decodeLayoutOverride.dp === decodeSolved?.dp &&
       validateLayout(decodeLayoutOverride, model, intOr(decodeGpus, 1, 1), nPerNode).length === 0;
+
+    const result = evaluate(spec, calibration);
 
     return {
       spec,
@@ -507,12 +508,10 @@ function AppContent() {
   const prefillMax = Math.max(1, nGpusUi - 1);
   const decodeMax = prefillMax;
 
-  // DP / EP bounds: neither may exceed the GPU count, nor may their product,
-  // and both must divide the cluster (DP | N, EP | N/DP). The maxima below
-  // are themselves valid values.
-  const dpMax = largestDivisorAtMost(nGpusUi, Math.floor(nGpusUi / intOr(ep, 1, 1)));
+  // EP shares the stage TP ranks; the solver chooses a TP divisible by EP.
+  const dpMax = nGpusUi;
   const epReplica = Math.max(1, Math.floor(nGpusUi / intOr(dp, 1, 1)));
-  const epMax = epReplica;
+  const epMax = largestDivisorAtMost(epReplica, intOr(gpusPerNode, 1, 1));
 
   // Sync locale to URL when changed.
   useEffect(() => {
@@ -542,17 +541,16 @@ function AppContent() {
     setGpusPerNode(Math.min(n, DEFAULT_GPUS_PER_NODE));
   }, [numGpus]);
 
-  // DP / EP must each fit in the cluster, their product must fit, and both
-  // must divide it (DP | N, EP | N/DP). Re-clamp when the total changes.
+  // Keep DP within the cluster and EP within a supported stage.
   useEffect(() => {
     const n = intOr(numGpus, 1, 1);
     const d = largestDivisorAtMost(n, Math.min(intOr(dp, 1, 1), n));
     const replica = Math.max(1, Math.floor(n / d));
-    const e = largestDivisorAtMost(replica, Math.min(intOr(ep, 1, 1), replica));
+    const e = largestDivisorAtMost(replica, Math.min(intOr(ep, 1, 1), intOr(gpusPerNode, 1, 1)));
     setDp(d);
     setEp(e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [numGpus]);
+  }, [numGpus, gpusPerNode, dp]);
 
   // PD disaggregation needs at least 2 GPUs; hide and disable it below that.
   // When the total changes, re-clamp the pool split into the new budget.
@@ -781,6 +779,8 @@ function AppContent() {
                 disabled={!isMoe}
                 hint={!isMoe ? t('hint.ep_disabled') : undefined}
               />
+
+
             </div>
             <div className="muted small" style={{ marginBottom: 8 }}>
               {t('note.parallelism')}

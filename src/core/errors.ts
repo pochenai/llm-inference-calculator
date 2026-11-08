@@ -9,7 +9,7 @@ export type CalcErrorCode =
   | 'contradictory-layers' // special-layer counts exceed total layers
   | 'inconsistent-moe' // paramsB/activeParamsB/experts/expertsPerToken don't line up
   | 'negative-seqlen' // negative sequence length passed by the caller
-  | 'invalid-layout' // TP*EP*PP*DP != N_gpu, EP on dense, cross-node TP, ...
+  | 'invalid-layout' // TP*PP*DP != N_gpu, EP not dividing TP, EP on dense, cross-node TP, ...
   | 'missing-peak-flops' // GPU datasheet lacks the requested precision column
   | 'internal'; // unexpected error wrapped at the evaluate() boundary
 

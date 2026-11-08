@@ -49,7 +49,7 @@ report('Llama 70B fp8 weights, 8xH100 TP=8, B=32, in=4096/out=1024', {
   headroom: 0.1,
 });
 
-report('Qwen3 235B MoE fp16, 16xH100 (2 nodes) TP=2 EP=4 PP=1 DP=2, B=16, in=2048/out=512', {
+report('Qwen3 235B MoE fp16, 16xH100 (2 nodes) TP=8 EP=4 PP=1 DP=2, B=16, in=2048/out=512', {
   model: qwen3Moe,
   gpu: h100,
   gpusPerNode: 8,
@@ -57,12 +57,12 @@ report('Qwen3 235B MoE fp16, 16xH100 (2 nodes) TP=2 EP=4 PP=1 DP=2, B=16, in=204
   workload: { batchSize: 16, inputLen: 2048, outputLen: 512 },
   weightQuant: 'fp16',
   kvQuant: 'fp16',
-  layout: { tp: 2, pp: 1, ep: 4, dp: 2 },
+  layout: { tp: 8, pp: 1, ep: 4, dp: 2 },
   flashAttention: true,
   headroom: 0.1,
 });
 
-report('Qwen3 235B MoE fp8, 8xH100 TP=2 EP=4, B=8, in=2048/out=512', {
+report('Qwen3 235B MoE fp8, 8xH100 TP=8 EP=4, B=8, in=2048/out=512', {
   model: qwen3Moe,
   gpu: h100,
   gpusPerNode: 8,
@@ -70,7 +70,7 @@ report('Qwen3 235B MoE fp8, 8xH100 TP=2 EP=4, B=8, in=2048/out=512', {
   workload: { batchSize: 8, inputLen: 2048, outputLen: 512 },
   weightQuant: 'fp8',
   kvQuant: 'fp8',
-  layout: { tp: 2, pp: 1, ep: 4, dp: 1 },
+  layout: { tp: 8, pp: 1, ep: 4, dp: 1 },
   flashAttention: true,
   headroom: 0.1,
 });

@@ -10,6 +10,7 @@ import { IDEAL } from '../src/core/calibration.js';
 import type { Calibration } from '../src/core/calibration.js';
 import { unwrap } from '../src/core/errors.js';
 import { suggestDraftModel, modelsInRange, familyOf } from '../src/data/models/suggest.js';
+import { activationBytesPerGpu } from '../src/core/memory.js';
 import { deriveConstants } from '../src/core/model.js';
 import { sdDecodeStepTime } from '../src/core/latency.js';
 import type { PhaseInput } from '../src/core/latency.js';
@@ -128,6 +129,24 @@ describe('speculative decoding VRAM', () => {
 
     // More TP = less per GPU
     expect(result1.memory.draftWeightsBytes!).toBeGreaterThan(result2.memory.draftWeightsBytes!);
+  });
+
+  it('full-length batch limit includes both KV caches and the peak MoE communication buffers', () => {
+    const spec = llama8xH100({ model: model('qwen3_235b'), speculative: {
+      draftModel: llama8b, draftTp: 2, gamma: 5, acceptanceRate: 0.7,
+    } });
+    const mainDerived = deriveConstants(spec.model, spec.weightQuant, spec.kvQuant);
+    const draftDerived = deriveConstants(llama8b, spec.weightQuant, spec.kvQuant);
+    const mem = evaluate(spec).memory;
+    const fullLen = spec.workload.inputLen + spec.workload.outputLen;
+    const kv = mainDerived.kv.totalBytes(fullLen) / 8 + draftDerived.kv.totalBytes(fullLen) / 2;
+    const act = Math.max(
+      activationBytesPerGpu(spec.model, mainDerived, spec.layout, spec.workload, true),
+      activationBytesPerGpu(llama8b, draftDerived, { tp: 2, ep: 1, pp: 1, dp: 1 }, spec.workload, true),
+    );
+    const budget = mem.capacityBytes - mem.weightsBytes - mem.draftWeightsBytes! - mem.overheadBytes;
+    expect(mem.activationBytes).toBe(act * spec.workload.batchSize);
+    expect(mem.bMaxFullLen).toBe(Math.floor(budget / (kv + act)));
   });
 
   it('bMax decreases when SD enabled', () => {

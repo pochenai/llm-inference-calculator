@@ -38,7 +38,7 @@
 
 **Full parallelism support + automatic solver:**
 
-- **TP / PP / EP / DP / PD disaggregation**: Unified "shard + communicate" model, explicit TP×EP interaction rules (preventing common double-sharding bugs)
+- **TP / PP / EP / DP / PD disaggregation**: Unified "shard + communicate" model, shared TP/EP stage ranks (GPUs = TP×PP×DP, expert TP = TP/EP), with standard replicated-input/all-reduce MoE communication
 - **Automatic layout solver**: Given GPU count, enumerates TP→PP, prioritizing VRAM feasibility
 - **Speculative Decoding**: Draft model acceleration with draft/main KV coexistence memory calculation, supports automatic draft model recommendation
 

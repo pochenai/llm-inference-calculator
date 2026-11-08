@@ -54,8 +54,8 @@ const translations = {
   'label.ep': { en: 'EP', zh: 'EP' },
   'hint.ep_disabled': { en: 'EP not supported for Dense models', zh: 'Dense 模型不支持 EP' },
   'note.parallelism': {
-    en: 'TP / PP auto-decided by solver (DP ⇒ TP ⇒ EP ⇒ PP, prioritize fitting in VRAM); DP, EP and their product must not exceed total GPUs and must divide it (illegal values auto-snap to nearest valid divisor)',
-    zh: 'TP / PP 由求解器自动决定（DP ⇒ TP ⇒ EP ⇒ PP，优先保证显存装下）；DP、EP 及两者乘积均不超过 GPU 总数，且须整除总数（非法值自动吸附到最近的合法约数）'
+    en: 'GPUs = TP × PP × DP. EP shares TP ranks and must divide TP (expert TP = TP/EP). Solver chooses TP/PP within the per-node limit; unsupported values are clamped.',
+    zh: 'GPU 数 = TP × PP × DP；EP 与 TP 共用卡，须整除 TP（expert TP = TP/EP）。求解器在节点卡数限制内选择 TP/PP，非法输入自动调整。'
   },
   'label.flash_attention': { en: 'FlashAttention', zh: 'FlashAttention' },
   'desc.flash_attention': { en: 'When enabled, activation VRAM counted as O(N·h), avoiding N² attention matrix', zh: '开启后激活显存按 O(N·h) 计，避免 N² 注意力矩阵' },
@@ -118,7 +118,7 @@ const translations = {
   'label.comm_eff_intra': { en: 'Communication Efficiency (Intra-node)', zh: '通信效率（节点内）' },
   'label.comm_eff_inter': { en: 'Communication Efficiency (Inter-node)', zh: '通信效率（节点间）' },
   'label.tp_comm_overlap': { en: 'TP Communication Overlap', zh: 'TP 通信重叠' },
-  'label.ep_comm_overlap': { en: 'EP Communication Overlap', zh: 'EP 通信重叠' },
+  'label.ep_comm_overlap': { en: 'MoE Output Reduction Overlap', zh: 'MoE 输出归约重叠' },
   'label.pp_comm_overlap': { en: 'PP Communication Overlap', zh: 'PP 通信重叠' },
   'label.alpha_intra': { en: 'α Intra-node (ms)', zh: 'α 节点内 (ms)' },
   'label.alpha_inter': { en: 'α Inter-node (ms)', zh: 'α 节点间 (ms)' },
@@ -133,7 +133,7 @@ const translations = {
     en: `VRAM Overflow (exceeds per-GPU by ${params.overBytes})`,
     zh: `显存不足（单卡超出 ${params.overBytes}）`
   }),
-  'hint.oom': { en: 'Try lower quantization, more GPUs, higher EP/PP, or reduce batch / sequence length', zh: '试试更低量化、更多 GPU、更高 EP/PP，或减小 batch / 序列长度' },
+  'hint.oom': { en: 'Try lower quantization, more GPUs, higher TP/PP, or reduce batch / sequence length', zh: '试试更低量化、更多 GPU、更高 TP/PP，或减小 batch / 序列长度' },
   'status.deployable': { en: 'Deployable', zh: '可部署' },
   'label.loading_chart': { en: 'Loading chart…', zh: '加载图表…' },
   'label.invalid_config': { en: 'Invalid Configuration', zh: '无效配置' },
@@ -151,6 +151,10 @@ const translations = {
   'note.no_feasible_layout': { en: 'No feasible layout; closest reference below.', zh: '没有可行布局；以下为最接近的参照。' },
   'note.no_layout': { en: 'No layout available.', zh: '无可用布局。' },
   'title.layout': { en: 'Parallel Layout', zh: '并行布局' },
+  'note.expert_tp': {
+    en: 'expert TP = TP / EP: the number of GPUs that jointly hold and compute one expert. For TP=8, EP=2 gives expert TP=4; EP=4 gives expert TP=2. Both shard expert weights across 8 GPUs.',
+    zh: 'expert TP = TP / EP：同一个专家被切到多少张 GPU 上共同存储和计算。例如 TP=8 时，EP=2 对应 expert TP=4，EP=4 对应 expert TP=2；两者的专家权重都分摊到 8 张卡上。'
+  },
   'note.no_layout_fits': { en: 'No layout fits current config; closest reference below.', zh: '没有任何布局能装下当前配置；以下为最接近的参照。' },
   'note.layout_constraint': (params: { gpusPerNode: number }) => ({
     en: `Candidate layouts constrained by "TP ≤ GPUs per node (${params.gpusPerNode})", sorted by TP ⇒ EP ⇒ PP`,
@@ -168,7 +172,7 @@ const translations = {
   'title.vram': { en: 'VRAM Usage (per GPU)', zh: '显存占用（每卡）' },
   'seg.weights': { en: 'Weights', zh: '权重' },
   'seg.kv': { en: 'KV cache', zh: 'KV cache' },
-  'seg.activation': { en: 'Activation', zh: '激活' },
+  'seg.activation': { en: 'Activation / Comm Buffers', zh: '激活 / 通信缓冲' },
   'seg.overhead': { en: 'Overhead', zh: '开销' },
   'seg.draft_weights': { en: 'Draft Weights', zh: 'Draft 权重' },
   'seg.draft_kv': { en: 'Draft KV', zh: 'Draft KV' },
@@ -219,8 +223,8 @@ const translations = {
   'label.throughput_output': { en: 'Throughput (output token/s)', zh: '吞吐（输出 token/s）' },
   'label.bandwidth_util': { en: 'Bandwidth Utilization', zh: '带宽利用率' },
   'note.comm_overlap': {
-    en: 'Note: "Communication Time (total)" is raw communication; what enters latency is the exposed portion = total × (1 − overlap coefficient). When overlap = 1 (ideal), communication is fully hidden by compute, TTFT / TPOT exclude communication; lower TP / EP / PP communication overlap in Calibration panel to see exposed cost.',
-    zh: '注：「通信时间（总）」为原始通信量，进入延迟的是其暴露部分 = 总量 ×（1 − 重叠系数）。重叠系数 = 1（理想模式）时通信被计算完全隐藏，TTFT / TPOT 不含通信；可在「校准参数」面板调低 TP / EP / PP 通信重叠查看暴露的通信代价。'
+    en: 'Note: "Communication Time (total)" is raw communication; what enters latency is the exposed portion = total × (1 − overlap coefficient). When overlap = 1 (ideal), communication is fully hidden by compute, TTFT / TPOT exclude communication; lower TP / MoE / PP communication overlap in Calibration panel to see exposed cost.',
+    zh: '注：「通信时间（总）」为原始通信量，进入延迟的是其暴露部分 = 总量 ×（1 − 重叠系数）。重叠系数 = 1（理想模式）时通信被计算完全隐藏，TTFT / TPOT 不含通信；可在「校准参数」面板调低 TP / MoE / PP 通信重叠查看暴露的通信代价。'
   },
   'note.steady_state_split': (params: { Bp: number, Bd: number, total: number }) => ({
     en: `Steady-state workload split: Prefill batch = ${params.Bp}, Decode batch = ${params.Bd} (split by input ratio from total concurrency ${params.total}).`,

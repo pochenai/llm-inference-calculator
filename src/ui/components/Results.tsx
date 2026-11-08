@@ -8,6 +8,7 @@ import type { Result } from '../../core/errors';
 import type { GpuSpec, ModelSpec, ParallelLayout, SystemSpec } from '../../core/types';
 import type { SolverResult } from '../../core/solver';
 import type { Calibration } from '../../core/calibration';
+import { gpuCount } from '../../core/layout';
 import { fmtBytes, fmtInt, fmtMs, fmtPct, fmtTps } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 
@@ -148,8 +149,8 @@ export interface ResultsProps {
   onGithubSupportUnlock: () => void;
 }
 
-function layoutLabel(l: ParallelLayout): string {
-  return `TP ${l.tp} · EP ${l.ep} · PP ${l.pp} · DP ${l.dp}`;
+function layoutLabel(l: ParallelLayout, isMoe: boolean): string {
+  return `TP ${l.tp} · EP ${l.ep}${isMoe ? ` · expert TP ${l.tp / l.ep}` : ''} · PP ${l.pp} · DP ${l.dp}`;
 }
 
 function sameLayout(a: ParallelLayout, b: ParallelLayout): boolean {
@@ -225,7 +226,7 @@ function StatusBanner(props: ResultsProps & { r: EvaluationResult }) {
   }
   const totalGpus = props.disaggOn
     ? (spec.disagg?.prefillGpus ?? 0) + (spec.disagg?.decodeGpus ?? 0)
-    : spec.layout.tp * spec.layout.ep * spec.layout.pp * spec.layout.dp;
+    : gpuCount(spec.layout);
   return (
     <div className="card status-card ok">
       <strong>{t('status.deployable')}</strong>
@@ -311,12 +312,12 @@ function LayoutCard(props: ResultsProps) {
                 <div className="chip-row">
                   {prefillLayouts.map((l) => (
                     <button
-                      key={layoutLabel(l)}
+                      key={layoutLabel(l, spec.model.type === 'moe')}
                       type="button"
                       className={`chip${sameLayout(l, prefillLayout) ? ' active' : ''}`}
                       onClick={() => onPickPrefillLayout(l)}
                     >
-                      {layoutLabel(l)}
+                      {layoutLabel(l, spec.model.type === 'moe')}
                     </button>
                   ))}
                 </div>
@@ -335,12 +336,12 @@ function LayoutCard(props: ResultsProps) {
                 <div className="chip-row">
                   {decodeLayouts.map((l) => (
                     <button
-                      key={layoutLabel(l)}
+                      key={layoutLabel(l, spec.model.type === 'moe')}
                       type="button"
                       className={`chip${sameLayout(l, decodeLayout) ? ' active' : ''}`}
                       onClick={() => onPickDecodeLayout(l)}
                     >
-                      {layoutLabel(l)}
+                      {layoutLabel(l, spec.model.type === 'moe')}
                     </button>
                   ))}
                 </div>
@@ -352,6 +353,9 @@ function LayoutCard(props: ResultsProps) {
           <div className="muted small">
             {t('note.layout_constraint', { gpusPerNode: spec.gpusPerNode })}
           </div>
+          {spec.model.type === 'moe' && (
+            <div className="muted small">{t('note.expert_tp')}</div>
+          )}
           {optFrac !== undefined && optGpus !== undefined && (
             <div className="muted small" style={{ marginTop: 6 }}>
               <b>{t('label.optimal_gpu_alloc')}</b>：Prefill {optGpus} / Decode {totalPdGpus - optGpus}
@@ -381,12 +385,12 @@ function LayoutCard(props: ResultsProps) {
           <div className="chip-row">
             {allLayouts.map((l) => (
               <button
-                key={layoutLabel(l)}
+                key={layoutLabel(l, spec.model.type === 'moe')}
                 type="button"
                 className={`chip${sameLayout(l, effectiveLayout) ? ' active' : ''}`}
                 onClick={() => onPickLayout(l)}
               >
-                {layoutLabel(l)}
+                {layoutLabel(l, spec.model.type === 'moe')}
               </button>
             ))}
           </div>
@@ -396,6 +400,9 @@ function LayoutCard(props: ResultsProps) {
         <div className="muted small">
           {t('note.layout_constraint', { gpusPerNode: props.spec.gpusPerNode })}
         </div>
+        {spec.model.type === 'moe' && (
+          <div className="muted small">{t('note.expert_tp')}</div>
+        )}
         <SolverIssues issues={solved.issues} />
       </div>
     </div>

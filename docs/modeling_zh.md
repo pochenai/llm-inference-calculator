@@ -36,7 +36,7 @@
 | `r` / `prefillRatio` | prefill 请求占比（0~1），非 PD 模式下用于估算两阶段的 GPU 时间分配 |
 | `ρ_prefill` / `ρ_decode` | prefill / decode 各占 GPU 时间的比例（由 `r` 和各阶段吞吐率推算，`ρ_prefill + ρ_decode = 1`） |
 
-**并行维度**（`TP × EP × PP × DP = N_gpu`）
+**并行维度**（`TP × PP × DP = N_gpu; EP | TP`）
 
 | 符号 | 含义 |
 |---|---|
@@ -108,8 +108,8 @@
 | `flops_per_token` | 每 token 的线性项 FLOPs `≈ 2 × P_active`（不含注意力二次项） |
 | `kv_per_token` | 每 token 的 KV cache 字节数（见第三节公式） |
 | `Peak_FLOPs` | 单卡峰值算力（FLOPS），取决于量化精度对应的数据类型列 |
-| `T_compute` | Prefill 纯计算时间 `= FLOPs_prefill / (N_gpu × Peak_FLOPs × MFU)` |
-| `T_comm` | Prefill / Decode 通信时间（TP all-reduce + EP all-to-all + PP P2P 之和） |
+| `T_compute` | Prefill 纯计算时间 `= FLOPs_prefill / ((N_gpu/DP) × Peak_FLOPs × MFU)` |
+| `T_comm` | Prefill / Decode 通信时间（attention/MLP all-reduce + PP P2P 之和） |
 | `T_step` | Decode 单步时间（= TPOT = ITL） |
 | `T_tp_comm` | Decode 单步中 TP all-reduce 的通信耗时 |
 | `S_history` | Decode 阶段当前已生成的历史 token 数（`S = N_in + 已生成数`） |
@@ -132,7 +132,7 @@
    由此本模型只评估**单请求视角**：理想值模式下 TTFT 仅由 GPU 总数决定（总 FLOPs ÷ 总算力），与布局形态无关；校准模式下 PP 跨节点会通过暴露的通信时间（带宽项 × `(1 - ppCommOverlap)` + α）影响 TTFT，但此模型仍是简化假设——不考虑非均匀输入（batch 内 input/output 长度不一致）带来的 overlap 差异。真实服务系统中 PP + Chunked Prefill 对吞吐与尾部延迟（P99）的收益来自 continuous batching 调度层（长短请求混跑、消除队头阻塞）。多轮对话场景不在本假设范围内。
 4. **多节点结果不追求精确**：单节点做严格校准，多节点只加一个低阶校正因子。
 5. **流水线 bubble 不建模**：真实调度会用更细的 microbatch 切分、交错执行、chunked prefill 等手段大幅压缩流水线填充 / 排空的空洞，`(B+pp-1)/B` 这类悲观估计会明显高估实际开销。理想值模型假设 bubble ≈ 0，只把阶段间 P2P 激活搬运计入 TTFT（见通信代价通用模型）。
-6. **激活显存粗估**：开 FlashAttention 时 activations 近似为单个 `O(N×h)` 残差 buffer；关 FlashAttention 时再叠加 `N²` 注意力分数矩阵（真实的 OOM 悬崖）。不精确建模 buffer 个数与碎片——相对权重 + KV，激活是小项；且与「调度低效」不同，激活是真实物理占用，理想模型保留其下界而非置零。
+6. **激活显存粗估**：MoE还保留每卡完整输入/输出边界缓冲（见第五节）；开 FlashAttention 时 activations 近似为单个 `O(N×h)` 残差 buffer；关 FlashAttention 时再叠加 `N²` 注意力分数矩阵（真实的 OOM 悬崖）。不精确建模 buffer 个数与碎片——相对权重 + KV，激活是小项；且与「调度低效」不同，激活是真实物理占用，理想模型保留其下界而非置零。
 7. **α（小消息集合通信延迟）的语义与取值**：α 是**单次集合调用**（per-call）的固定总延迟——一次 all-reduce 内部所有轮、所有 hop 已含在内，不是 per-hop；hop 相关的数据量由带宽项 `2(t-1)/t` 负责。理想值模式（IDEAL）取 α=0，输出纯带宽严格上界；实际校准值节点内 ≈ 0.01 ms / 跨节点 ≈ 0.03 ms，与实测 NCCL 小消息 all-reduce 总量 6–11 μs 同量级（不采用 per-hop × hop 数的高估口径）。α 只在对应 `*CommOverlap < 1` 时生效（decode 小 batch 的集合通信无法重叠）。不从 batch=1 推理延迟反推 α（混有小 GEMM kernel 延迟，会高估一个数量级）。
 
 
@@ -257,6 +257,8 @@ KV_total(S) = Σ_l 2 * b_kv * kv_heads_l * head_dim_l * min(S, cap_l)
 
 ## 4. VRAM 容量建模
 
+以下显存与延迟公式中的 B 均为每副本 batch = 总 batch / DP，算力分母也只取每副本 GPU 数 N_gpu/DP，避免重复计算 DP 收益。
+
 有了 KV cache 的计算方式，显存占用的各个组成部分就都齐了。每卡显存占用：
 
 ```
@@ -268,23 +270,16 @@ KV_total     = kv_per_token * (N_in + N_out / 2) * B
 
 # weight sharding: dense 和 MoE 不同
 dense:  W_per_gpu = W_bytes / (TP * PP)
-MoE:    W_per_gpu = W_nonexpert / (TP * PP) + W_expert / (TP * EP * PP)
-                    └─────┬─────┘ └───┬────┘   └──┬──┘   └─────┬─────┘
-                          │           │           │            │
-                          │           │           │            └ 专家权重的总分片因子（EP 组间分发 × TP 组内切）
-                          │           │           └ 全部专家权重
-                          │           └ 非专家权重的分片因子（只按 TP、PP 切）
-                          └ 非专家权重（attention、shared expert、embedding）
+MoE:    W_per_gpu = W_nonexpert / (TP * PP) + W_expert / (EP * expertTP * PP)
+                 = W_bytes / (TP * PP)       # expertTP = TP / EP
 
-VRAM_per_gpu = W_per_gpu + KV_total / (TP * PP) + Activation / (TP * PP) + overhead
-               └───┬────┘   └──────┬─────────┘   └─────────┬──────────┘    └───┬───┘
-                   │               │                       │                   └ CUDA 上下文、碎片等预留
-                   │               │                       └ 激活值（FlashAttention 开关的落点）
-                   │               └ KV cache 属于 attention，按 TP、PP 切
-                   └ 每卡权重（见上）
+A_attention = Activation / (TP * PP)
+A_moe       = 2 * B * N * h * b_act          # MoE (including TP=1); otherwise 0
+A_gpu       = max(A_attention, A_moe)
+VRAM_per_gpu = W_per_gpu + KV_total / (TP * PP) + A_gpu + overhead
 ```
 
-- 切分明细与 TP×EP 协作规则见第五节
+- 切分明细与 TP/EP 共卡规则见第五节
 - **Activation（激活值）是 FlashAttention 开关唯一的落点**：
   - 开 FlashAttention：`O(B * N * h)`，随序列长度线性增长
   - 关 FlashAttention：注意力分数矩阵 `O(B * n_heads * N²)`，长序列出现内存悬崖，直接 Out Of Memory（OOM，显存溢出）
@@ -308,91 +303,60 @@ Tensor Parallelism（TP，张量并行）、Pipeline Parallelism（PP，流水�
 
 | 并行方式 | 切分什么（显存收益） | 添加什么通信（代价） | 适用场景 |
 |---|---|---|---|
-| **TP**（size = t） | 权重、KV cache、激活 ÷ t | 每层 2 次 all-reduce，消息量 ∝ `B × N × h` | 仅限节点内（吃高带宽）；prefill / 大 batch 收益大 |
+| **TP**（size = t） | 权重、KV cache、激活 ÷ t | Dense/MoE 每层两次完整 TP 组 all-reduce（attention + MLP/MoE），消息量 ∝ `B × N × h` | 仅限节点内（吃高带宽）；prefill / 大 batch 收益大 |
 | **PP**（size = p） | 权重、KV cache ÷ p（按层切） | 阶段间点对点传激活（见通信代价通用模型） | 跨节点便宜；流水线 bubble 不建模（见假设 5） |
-| **EP**（size = e） | 专家权重 ÷ e（与 TP 的复合见下方协作规则） | 每个 MoE 层 2 次 all-to-all（dispatch + combine） | 仅 MoE 模型 |
+| **EP**（size = e） | 按 EP 分专家、按 TP/EP 切专家，总分片仍为 TP | 每个 MoE 层一次完整 TP 组输出 all-reduce，输入已复制 | 仅 MoE 模型 |
 | **DP**（size = d） | 不切分（权重全量复制） | 推理期无通信 | 纯吞吐 × d |
 | **PD 分离** | 按阶段切分，不按模型切分 | KV cache 从 prefill 池搬到 decode 池，耗时 `KV_total / BW_节点间` | 让两个池各自选最优并行与硬件配置 |
 
 约束方程：
 
 ```
- TP * EP * PP * DP = N_gpu
-└┬┘  └┬┘  └┬┘  └┬┘   └─┬─┘
- │    │    │    │      └ 总卡数
- │    │    │    └ 数据并行：整体复制，不切权重
- │    │    └ 流水线并行：按层切
- │    └ 专家并行：分发专家（仅 MoE；dense 强制 = 1）
- └ 张量并行：层内切权重（通信吃带宽，必须落在同一节点内）
+N_gpu = TP * PP * DP
+expertTP = TP / EP              # EP must divide TP
 ```
 
-### TP×EP 协作规则（仅 MoE）
+### TP 与 EP 共用 stage GPU（仅 MoE）
 
-TP 与 EP 是两条独立的轴、占不同的卡，总卡数 = TP × EP × PP × DP。关键不变量：**专家权重无论怎么切，都摊到全部卡上**——`W_expert / (TP×EP) = W_expert / N_gpu`。所以 TP/EP 的切法不改变专家显存，只改变「非专家权重」和「通信方式」。
+这里采用均匀、不重叠的 PP stage 布局：每个副本有 PP 个 stage，每个 stage 有 TP 张卡。Attention TP = TP；MoE 在同一批卡上按 EP 分配专家、按 expertTP 切分每个专家。EP 不增加卡数，也不再额外除一次专家权重。DP 表示独立完整模型副本，不是 SGLang 的 Attention DP。
 
-8 卡三种切法对照（PP=DP=1）：
+8 卡对照（PP=DP=1）：
 
-| 布局 | 专家权重/卡 | 非专家权重/卡（attention 等） | 通信 |
-|---|---|---|---|
-| TP=8, EP=1 | W_expert/8 | W_nonexpert/8 | all-reduce 跨 8 卡（贵，需 NVLink） |
-| TP=1, EP=8 | W_expert/8 | W_nonexpert/1（全复制） | all-to-all 跨 8 卡 |
-| TP=2, EP=4 | W_expert/8 | W_nonexpert/2 | 组内 all-reduce（2 卡）+ 组间 all-to-all（4 组） |
+| 布局 | expertTP | 专家权重/卡 | 非专家权重/卡 | MoE 通信 |
+|---|---|---|---|---|
+| TP=8, EP=1 | 8 | W_expert/8 | W_nonexpert/8 | 完整 TP 组输出 all-reduce |
+| TP=8, EP=4 | 2 | W_expert/8 | W_nonexpert/8 | 完整 TP 组输出 all-reduce |
+| TP=8, EP=8 | 1 | W_expert/8 | W_nonexpert/8 | 完整 TP 组输出 all-reduce |
 
-取舍：
+Attention 仍在 8 卡组内通信。固定 TP/PP/DP 时改变 EP，理想显存、权重读取与算力不变，标准输出归约仍跨完整 TP 组；因此 EP 不能单独解决 OOM。EP=8、TP=1 在本模型中非法。
 
-- **拉高 TP**：非专家权重切得碎、省显存，但 all-reduce 横跨所有卡，吃带宽、仅限节点内
-- **拉高 EP**：all-to-all 通信更省，但非专家权重在各组复制、吃显存
-- **混合（TP=2, EP=4）**：两者折中
+PP stage 使用不同的卡：`TP=8, EP=8, PP=2, DP=1` 共 16 卡；`TP=4, EP=4, PP=2` 共 8 卡。[SGLang 源码](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/distributed/parallel_state.py) 同样检查 `world_size = TP * PP`，[EP 文档](https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/expert_parallelism.mdx) 的 `--tp 8 --ep 8` 使用共享的 8 卡 stage。两个 PD 池的卡数分别计算后相加。
 
-#### EP 与延迟的关系（易误解）
+这是 calculator 支持的布局约定；一般系统可用显式 rank membership 表示更复杂的共置布局。本模型不支持 Attention DP、跨节点 TP/EP 或虚拟 PP stage。求解器先保留合法 DP，将 EP 调整为可容纳于节点内的副本约数，再枚举满足 EP 整除 TP 的 TP，取 PP=N_gpu/(TP*DP)，优先选能装下的最大 TP。
 
-固定卡数下，每卡专家字节只取决于乘积 `TP×EP`，EP 切多少并不比 TP 更能降每卡字节；且非专家权重只有 TP 切、EP 复制，所以同卡数下 TP 反而 TPOT 更低。EP 的真正价值是**规模扩展**：TP 被单节点卡死（`TP ≤ 节点内卡数`），模型大到一个节点摊不薄每卡字节时，只能靠 EP 把专家切到别的节点、继续用更多卡摊薄每卡读取、压低 TPOT。即「EP 管扩展、不管每卡效率」，代价是跨节点 all-to-all 更慢；且加卡降 TPOT 收益递减，最终撞通信墙。
+### 默认混合 EP/TP 与自动布局
 
+固定采用 SGLang 的 `none` 通信路径。用户只设置 GPU 总数、每节点卡数、DP 和 EP；expert TP 自动由 `TP/EP` 推导，不提供 backend 或 expert TP 上限选项。求解器在每节点卡数内枚举满足 EP 整除 TP 的 TP，并由 `PP = N_gpu / (TP * DP)` 自动分配剩余卡，优先选择显存可容纳的最大 TP。两个 PD 池分别求解，手选布局仍校验相同的拓扑规则。
 
-### 通信原语对照：all-reduce vs all-to-all
+### none 路径：复制输入 + 完整 TP 组归约
 
-一句话：all-reduce 是**聚合**（每人出一份，大家拿到总和；有计算、数据位置不变）；all-to-all 是**重分发**（数据按目的地搬到别的卡；无计算、数据位置改变）。
+当前模型没有 Attention-DP 或 sequence-parallel token 分片。Attention 输出经过 TP all-reduce 后，每个 rank 已持有相同的 `[B*N, h]` 输入；无需额外 dispatch all-gather。每卡只计算本地专家及其 expert-TP 分片，得到完整形状的部分输出，再跨整个 TP 组做一次 all-reduce，同时合并 expert-TP 与 EP 的贡献。即使 EP=TP、expertTP=1，也不能省掉这次输出归约。
 
-```
-all-reduce（求和）：
-前: GPU0:[a0]  GPU1:[a1]  GPU2:[a2]  GPU3:[a3]     ← 各持一份同形状张量
-后: GPU0:[Σa]  GPU1:[Σa]  GPU2:[Σa]  GPU3:[Σa]     ← 每卡都拿到总和
-
-all-to-all（按目的地搬运）：
-前: GPU0:[x00 x01 x02 x03]                          ← x0j = GPU0 上要发给 GPUj 的块
-    GPU1:[x10 x11 x12 x13]  ...
-后: GPU0:[x00 x10 x20 x30]                          ← GPU0 收齐所有「发给我的」块
-    GPU1:[x01 x11 x21 x31]  ...
-```
-
-| | all-reduce | all-to-all |
-|---|---|---|
-| 语义 | 求和聚合：每卡拿到总和 | 个性化交换：数据到达目的卡 |
-| 用在哪 | **TP**：切权重后每卡算出部分和，需求和 | **EP**：token 要搬到持有其选中专家的卡 |
-| 出现次数 | 每层 2 次（attention / MLP 输出后） | 每个 MoE 层 2 次（dispatch 去 + combine 回） |
-| 每卡流量（t 卡） | 收/发各 `2(t-1)/t × msg`（ring通信） | 收/发各 `(t-1)/t × msg` |
-| 通信模式 | 固定，与数据内容无关 | 依赖路由结果（每 token 选了哪个专家），可能不均衡 |
-| 对互连的要求 | 规则、易优化（ring / tree） | 全对全交换，跨节点扩展性更差 |
-
-**哪个成本更高？** 分两层看，结论不同。
-
-单次调用、同样 `msg` → all-reduce 贵约 2 倍（ring all-reduce = reduce-scatter + allgather 两遍）。但真实负载里消息量不同：
+[SGLang StandardDispatcher](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/moe/token_dispatcher/standard.py) 只在特定 DP/FP4 路径显式 all-gather；[FusedMoE](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/moe/fused_moe_triton/layer.py) 在需要归约输出时使用 `tensor_model_parallel_all_reduce`。本模型选取普通 replicated-input 路径；DPA 等分片输入路径不在范围内。
 
 ```
-TP: 每层 2 次 AR × 每次 ~2(t-1)/t × (B*N*h*b_act)
-    → 每卡每层 ≈ 4 × B*N*h*b_act
-
-EP: 每 token 复制给 k 个专家，但每卡只处理 1/t 的 token，dispatch + combine 合计
-    → 每卡每 MoE 层 ≈ 2 × B*N*k*h*b_act / t
-
-EP / TP ≈ k / (2t)        # k = experts_per_token
+X = (B / DP) * N * h * b_act       # B here is system batch
+AR(X,t) = 2*(t-1)/t * X/BW + alpha
+T_attention = L * AR(X, TP)
+T_moe       = L * AR(X, TP)
+T_comm      = T_attention + T_moe + T_pp
 ```
 
-典型 `k=8, t=8` → 比值 ≈ 0.5：EP 每层通信量反而只有 TP 的一半，且只出现在 MoE 层（TP 通信在每一层都有）、可与专家计算重叠——这是大型 MoE 用 EP + DP 而非巨型 TP 组跨节点的通信侧原因。
+Ring all-reduce 已包括 reduce-scatter 和 all-gather 两个阶段；不能再额外计一次 dispatch all-gather 或 EP all-to-all。TP=1 时通信为零。`tpCommOverlap` 作用于 attention 归约，历史字段 `epCommOverlap` 作用于 MoE 输出归约（EP=1 时同样生效）。Dense 的 attention 与 MLP 两次归约均使用 `tpCommOverlap`。
 
-all-to-all 省下的字节数是用两个隐性成本换的：① 路由不均衡（热门专家的卡多收多算，长尾等待）；② 拓扑依赖（跨节点 InfiniBand 上全对全交换扩展性差）。
+显存中，MoE 边界保留完整输入和部分输出两个 `[B/DP*N,h]` 激活缓冲，输出归约近似原地执行。它们不除 TP 或 PP，也不乘层数或 top-k；与 attention 临时激活取峰值而非相加，避免重复计数。非 PD / Prefill 池使用 N=inputLen，Decode-only 池使用 N=1。缓冲纳入 `activationBytes`、OOM、`bMax` 和 `bMaxFullLen`；Draft/Main 交替执行，使用两者激活峰值。
 
-> 本文不考虑 MoE 路由不均衡的场景，假设专家被均匀路由。
+仍不精确模拟 expert GEMM workspace、路由索引、NCCL 内部 scratch、分配器与负载不均衡；这是一层活跃缓冲的静态近似，不能等同实测峰值显存。
 
 ### 通信代价的通用模型（带宽项 + 延迟项，缺一不可）
 
@@ -407,9 +371,9 @@ T_ar = n_ar * ( 2(t-1)/t * msg / BW + α )
          │         │        │    └ 链路带宽
          │         │        └ 单次消息量（prefill: B*N*h*b_act；decode: B*h*b_act）
          │         └ ring 单次 all-reduce 的总传输量（reduce-scatter + all-gather）
-         └ 每层 all-reduce 次数 = 2（attention 输出后 + MLP 输出后）
+         └ Dense/MoE 每层 2 次，都跨完整 TP 组
 ```
-- **EP（all-to-all）**：每个 MoE 层 dispatch + combine 两次，带宽项与 α 项同构
+- **MoE 输出**：每层一次完整 TP 组 all-reduce，同时合并 EP 与 expert-TP 部分结果，不再额外计 all-to-all。
 - **PP**：阶段间点对点传激活。每条阶段间链路传输整个 batch 的隐藏态 `B × N_in × h × b_act`；`(pp-1)` 条链路并行，故 makespan = `B × N_in × h × b_act / BW`。带宽按「单节点→节点内、多节点→跨节点」启发式选；流水线填充/排空（bubble）不建模（见假设 5），P2P 延迟为低阶项略去
 - **PD 分离**：KV cache 一次性搬运，`KV_total / BW_节点间`
 
@@ -437,11 +401,11 @@ FLOPs_prefill = B * N_in * flops_per_token + 4 * L * N_in^2 * (q_heads * head_di
                          │                                        增长的项（与 FlashAttention 无关，见第二节）
                          └ 矩阵乘项：总 token 数 × 每 token FLOPs
 
-T_compute = FLOPs_prefill / (N_gpu * Peak_FLOPs * MFU)
+T_compute = FLOPs_prefill / ((N_gpu / DP) * Peak_FLOPs * MFU)
                             └────────────┬────────────┘
-                                         └ 集群有效算力（卡数 × 单卡峰值 × 利用率）
+                                         └ 每副本有效算力（卡数 / DP × 单卡峰值 × 利用率）
 
-T_comm = TP all-reduce per layer + EP all-to-all + PP P2P
+T_comm = attention/MLP all-reduce per layer + PP P2P
 TTFT   = T_compute + non_overlapped_comm (+ KV transfer if PD-disaggregated)
 ```
 
@@ -455,9 +419,9 @@ bytes_per_step = W_read_per_step / (t * p) + kv_per_token / (t * p) * S_history 
                          │            └ 分片因子（权重按 TP × PP 切）
                          └ 每步要读的权重量（dense = 全量；MoE 随 batch 专家覆盖率变化，见下）
 
-T_step = bytes_per_step / BW_eff + T_tp_comm
+T_step = bytes_per_step / BW_eff + T_comm_exposed
          └───────┬──────┘ └─┬─┘    └───┬───┘
-                 │          │          └ TP 通信耗时（见第五节通用式）
+                 │          │          └ 集合通信的暴露耗时（见第五节）
                  │          └ 单卡有效显存带宽（= gpu.bwGbps × bwEffDecode）
                  └ 每卡每步读取的总字节数
 

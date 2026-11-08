@@ -11,7 +11,7 @@ import type { ParallelLayout, SystemSpec, Workload } from './types';
 import { DEFAULT_PREFILL_RATIO } from './types';
 import { deriveConstants } from './model';
 import { resolveInterconnect, peakFlopsOf } from './hardware';
-import { validateLayout } from './layout';
+import { gpuCount, validateLayout } from './layout';
 import type { VramBreakdown } from './memory';
 import { PD_DECODE, PD_PREFILL, vramBreakdown } from './memory';
 import type { DecodeDetail, PrefillDetail, SdDecodeDetail } from './latency';
@@ -156,7 +156,7 @@ function evaluateInner(spec: SystemSpec, cal: Calibration): EvaluationResult {
   } else {
     prefillLayout = spec.layout;
     decodeLayout = spec.layout;
-    prefillGpus = spec.layout.tp * spec.layout.ep * spec.layout.pp * spec.layout.dp;
+    prefillGpus = gpuCount(spec.layout);
     decodeGpus = prefillGpus;
     layoutErrors.push(...validateLayout(spec.layout, spec.model, prefillGpus, spec.gpusPerNode));
     // Non-PD: split batch by workload ratio for steady-state modeling.
@@ -333,10 +333,10 @@ function evaluateInner(spec: SystemSpec, cal: Calibration): EvaluationResult {
   // Prefill: actual FLOPS/s / hardware peak FLOPS/s
   const numGpus = spec.disagg
     ? spec.disagg.prefillGpus // Use prefill pool GPUs for prefill calculation
-    : spec.layout.tp * spec.layout.ep * spec.layout.pp * spec.layout.dp;
+    : gpuCount(spec.layout);
   const peakFlopsPerGpu = peakFlopsOf(spec.gpu, spec.weightQuant);
   const totalPeakFlops = numGpus * peakFlopsPerGpu;
-  const actualFlopsPerSec = ttftMs > 0 ? prefill.flops / (ttftMs / 1e3) : 0;
+  const actualFlopsPerSec = ttftMs > 0 ? prefill.flops * prefillLayout.dp / (ttftMs / 1e3) : 0;
   const prefillComputeUtilization = totalPeakFlops > 0 ? actualFlopsPerSec / totalPeakFlops : 0;
   // Convert to TFLOPS for display
   const prefillActualFlops = actualFlopsPerSec / 1e12;

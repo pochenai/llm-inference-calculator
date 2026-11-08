@@ -36,7 +36,7 @@ The following sections use various symbols and abbreviations. They are collected
 | `r` / `prefillRatio` | fraction of requests that are prefill (0~1); used in non-PD mode to estimate GPU time allocation between the two phases |
 | `ρ_prefill` / `ρ_decode` | fraction of GPU time spent in prefill / decode respectively (derived from `r` and each phase's throughput rate; `ρ_prefill + ρ_decode = 1`) |
 
-**Parallelism Dimensions** (`TP × EP × PP × DP = N_gpu`)
+**Parallelism Dimensions** (`TP × PP × DP = N_gpu; EP | TP`)
 
 | Symbol | Meaning |
 |---|---|
@@ -108,8 +108,8 @@ The following sections use various symbols and abbreviations. They are collected
 | `flops_per_token` | linear-term FLOPs per token `≈ 2 × P_active` (excluding the attention quadratic term) |
 | `kv_per_token` | KV cache bytes per token (see §3 for the formula) |
 | `Peak_FLOPs` | per-GPU peak compute (FLOPS), depends on the data type column corresponding to quantization precision |
-| `T_compute` | pure prefill compute time `= FLOPs_prefill / (N_gpu × Peak_FLOPs × MFU)` |
-| `T_comm` | prefill / decode communication time (sum of TP all-reduce + EP all-to-all + PP P2P) |
+| `T_compute` | pure prefill compute time `= FLOPs_prefill / ((N_gpu/DP) × Peak_FLOPs × MFU)` |
+| `T_comm` | prefill / decode communication time (sum of attention/MLP all-reduce + PP P2P) |
 | `T_step` | time for one decode step (= TPOT = ITL) |
 | `T_tp_comm` | communication time for TP all-reduce within one decode step |
 | `S_history` | number of history tokens generated so far during decode (`S = N_in + number generated`) |
@@ -132,7 +132,7 @@ The goal of performance estimation is only a rough upper-bound reference, so thi
    Therefore, this model only evaluates from a **single-request perspective**: in IDEAL mode, TTFT is determined solely by the total number of GPUs (total FLOPs ÷ total compute), independent of the layout; in calibrated mode, cross-node PP affects TTFT through exposed communication time (bandwidth term × `(1 - ppCommOverlap)` + α), but this remains a simplified assumption — it does not account for overlap differences caused by non-uniform inputs (varying input/output lengths within a batch). In real serving systems, the throughput and tail-latency (P99) benefits of PP + Chunked Prefill come from the continuous batching scheduling layer (mixing long and short requests, eliminating head-of-line blocking). Multi-turn conversation scenarios are not covered by this assumption.
 4. **Multi-node results are not intended to be precise**: single-node is strictly calibrated; multi-node adds only a low-order correction factor.
 5. **Pipeline bubble is not modeled**: real schedulers use finer microbatch splitting, interleaved execution, chunked prefill, and other techniques to greatly compress pipeline fill/drain emptiness. A pessimistic estimate like `(B+pp-1)/B` would significantly overestimate actual overhead. The IDEAL model assumes bubble ≈ 0, counting only inter-stage P2P activation transfers in TTFT (see the generic communication cost model).
-6. **Activation memory is roughly estimated**: with FlashAttention enabled, activations are approximated as a single `O(N×h)` residual buffer; with FlashAttention disabled, the `N²` attention score matrix is added (the real OOM cliff). We do not precisely model the number of buffers and fragmentation — relative to weights + KV, activations are a small term; and unlike "scheduling inefficiency," activations represent real physical occupancy, so the ideal model keeps their lower bound rather than zeroing them out.
+6. **Activation memory is roughly estimated**: MoE also retains full input/output collective boundary buffers on each rank (see §5); with FlashAttention enabled, activations are approximated as a single `O(N×h)` residual buffer; with FlashAttention disabled, the `N²` attention score matrix is added (the real OOM cliff). We do not precisely model the number of buffers and fragmentation — relative to weights + KV, activations are a small term; and unlike "scheduling inefficiency," activations represent real physical occupancy, so the ideal model keeps their lower bound rather than zeroing them out.
 7. **Semantics and values of α (small-message collective communication latency)**: α is the **fixed total latency per collective call** — all rounds and all hops within a single all-reduce are included; it is not per-hop. The hop-dependent data volume is handled by the bandwidth term `2(t-1)/t`. IDEAL mode uses α=0, outputting a strict pure-bandwidth upper bound; practical calibrated values are ≈ 0.01 ms intra-node / ≈ 0.03 ms cross-node, consistent with measured NCCL small-message all-reduce totals of 6–11 μs (we do not adopt the overestimated per-hop × hop-count approach). α takes effect only when the corresponding `*CommOverlap < 1` (collective communication in small-batch decode cannot be overlapped). We do not reverse-engineer α from batch=1 inference latency (which mixes in small GEMM kernel latency and would overestimate by an order of magnitude).
 
 
@@ -257,6 +257,8 @@ A noteworthy observation: KV cache growth behavior varies dramatically across mo
 
 ## 4. VRAM Capacity Modeling
 
+In the memory and latency formulas below, B is the per-replica batch = total batch / DP. Compute capacity uses N_gpu/DP GPUs per replica, avoiding double-counting DP.
+
 With the KV cache computation in place, all components of memory usage are accounted for. Per-GPU memory usage:
 
 ```
@@ -266,25 +268,18 @@ KV_total     = kv_per_token * (N_in + N_out / 2) * B
                      │                 └ steady-state average sequence length per request (input + average half of output)
                      └ KV bytes per token (see §3)
 
-# weight sharding: dense and MoE differ
+# weight sharding: EP and expertTP partition the same TP ranks
 dense:  W_per_gpu = W_bytes / (TP * PP)
-MoE:    W_per_gpu = W_nonexpert / (TP * PP) + W_expert / (TP * EP * PP)
-                    └─────┬─────┘ └───┬────┘   └──┬──┘   └─────┬─────┘
-                          │           │           │            │
-                          │           │           │            └ total sharding factor for expert weights (EP cross-group dispatch × TP intra-group split)
-                          │           │           └ all expert weights
-                          │           └ sharding factor for non-expert weights (split only by TP and PP)
-                          └ non-expert weights (attention, shared expert, embedding)
+MoE:    W_per_gpu = W_nonexpert / (TP * PP) + W_expert / (EP * expertTP * PP)
+                 = W_bytes / (TP * PP)       # expertTP = TP / EP
 
-VRAM_per_gpu = W_per_gpu + KV_total / (TP * PP) + Activation / (TP * PP) + overhead
-               └───┬────┘   └──────┬─────────┘   └─────────┬──────────┘    └───┬───┘
-                   │               │                       │                   └ CUDA context, fragmentation, and other reserves
-                   │               │                       └ activations (FlashAttention on/off determines the landing)
-                   │               └ KV cache belongs to attention, split by TP and PP
-                   └ weights per GPU (see above)
+A_attention = Activation / (TP * PP)
+A_moe       = 2 * B * N * h * b_act          # MoE (including TP=1); otherwise 0
+A_gpu       = max(A_attention, A_moe)
+VRAM_per_gpu = W_per_gpu + KV_total / (TP * PP) + A_gpu + overhead
 ```
 
-- Sharding details and TP×EP cooperation rules are in §5
+- Sharding details and shared TP/EP rules are in §5
 - **Activation memory is the sole landing point for the FlashAttention on/off switch**:
   - FlashAttention on: `O(B * N * h)`, grows linearly with sequence length
   - FlashAttention off: attention score matrix `O(B * n_heads * N²)`, causing a memory cliff for long sequences, leading directly to Out Of Memory (OOM)
@@ -308,91 +303,60 @@ Tensor Parallelism (TP), Pipeline Parallelism (PP), Expert Parallelism (EP), Dat
 
 | Parallelism | What is Split (Memory Benefit) | What Communication is Added (Cost) | Applicable Scenario |
 |---|---|---|---|
-| **TP** (size = t) | Weights, KV cache, activations ÷ t | 2 all-reduce per layer, message size ∝ `B × N × h` | Intra-node only (relies on high bandwidth); large benefit for prefill / large batch |
+| **TP** (size = t) | Weights, KV cache, activations ÷ t | Two full-TP all-reduces per layer (attention + MLP/MoE), message size ∝ `B × N × h` | Intra-node only (relies on high bandwidth); large benefit for prefill / large batch |
 | **PP** (size = p) | Weights, KV cache ÷ p (split by layer) | Point-to-point activation transfer between stages (see the generic communication cost model) | Cheap across nodes; pipeline bubble not modeled (see Assumption 5) |
-| **EP** (size = e) | Expert weights ÷ e (composite with TP see cooperation rules below) | 2 all-to-all per MoE layer (dispatch + combine) | MoE models only |
+| **EP** (size = e) | Distribute experts by EP; shard each by TP/EP; total divisor stays TP | One full-TP MoE output all-reduce; input already replicated | MoE models only |
 | **DP** (size = d) | No splitting (full weight replication) | No communication during inference | Pure throughput × d |
 | **PD Disaggregation** | Split by phase, not by model | KV cache moves from prefill pool to decode pool, cost `KV_total / BW_inter-node` | Allows each pool to independently choose optimal parallelism and hardware configuration |
 
 Constraint equation:
 
 ```
- TP * EP * PP * DP = N_gpu
-└┬┘  └┬┘  └┬┘  └┬┘   └─┬─┘
- │    │    │    │      └ total number of GPUs
- │    │    │    └ Data Parallelism: full replication, no weight sharding
- │    │    └ Pipeline Parallelism: split by layer
- │    └ Expert Parallelism: dispatch experts (MoE only; dense forced = 1)
- └ Tensor Parallelism: intra-layer weight split (communication is bandwidth-hungry, must be within the same node)
+N_gpu = TP * PP * DP
+expertTP = TP / EP              # EP must divide TP
 ```
 
-### TP×EP Cooperation Rules (MoE Only)
+### TP and EP Share Stage GPUs (MoE Only)
 
-TP and EP are two independent axes consuming different cards; total cards = TP × EP × PP × DP. The key invariant: **regardless of how expert weights are split, they are spread across all cards** — `W_expert / (TP×EP) = W_expert / N_gpu`. So the TP/EP split does not change expert memory; it only changes "non-expert weights" and "communication pattern."
+The calculator uses uniform, disjoint PP stages: each replica has PP stages, each with TP GPUs. Attention TP equals TP. MoE distributes experts by EP and shards each expert by expertTP over the same stage ranks. EP adds neither GPUs nor another expert-weight divisor. DP means independent full-model replicas, distinct from SGLang Attention DP.
 
-Three-way split comparison for 8 GPUs (PP=DP=1):
+Comparison on 8 GPUs (PP=DP=1):
 
-| Layout | Expert Weights / GPU | Non-Expert Weights / GPU (attention, etc.) | Communication |
-|---|---|---|---|
-| TP=8, EP=1 | W_expert/8 | W_nonexpert/8 | all-reduce across 8 GPUs (expensive, requires NVLink) |
-| TP=1, EP=8 | W_expert/8 | W_nonexpert/1 (fully replicated) | all-to-all across 8 GPUs |
-| TP=2, EP=4 | W_expert/8 | W_nonexpert/2 | intra-group all-reduce (2 GPUs) + inter-group all-to-all (4 groups) |
+| Layout | expertTP | Expert Weights / GPU | Non-Expert Weights / GPU | MoE Communication |
+|---|---|---|---|---|
+| TP=8, EP=1 | 8 | W_expert/8 | W_nonexpert/8 | full-TP output all-reduce |
+| TP=8, EP=4 | 2 | W_expert/8 | W_nonexpert/8 | full-TP output all-reduce |
+| TP=8, EP=8 | 1 | W_expert/8 | W_nonexpert/8 | full-TP output all-reduce |
 
-Tradeoffs:
+Attention still communicates across the 8-GPU group. At fixed TP/PP/DP, changing EP leaves ideal memory, weight reads and compute unchanged; the standard output reduction still spans full TP. EP alone cannot resolve OOM. EP=8 with TP=1 is invalid in this model.
 
-- **Increasing TP**: non-expert weights are split more finely, saving memory, but all-reduce spans all cards, consuming bandwidth; intra-node only
-- **Increasing EP**: all-to-all communication is cheaper, but non-expert weights are replicated across groups, consuming more memory
-- **Hybrid (TP=2, EP=4)**: a compromise between the two
+PP stages use different GPUs: `TP=8, EP=8, PP=2, DP=1` uses 16 GPUs; `TP=4, EP=4, PP=2` uses 8. [SGLang source](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/distributed/parallel_state.py) likewise checks `world_size = TP * PP`; its [EP documentation](https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/expert_parallelism.mdx) uses `--tp 8 --ep 8` over a shared 8-GPU stage. PD pool GPU counts are calculated separately and added.
 
-#### Relationship Between EP and Latency (Common Misconception)
+This is the calculator's supported placement convention; general systems can express more complex colocated layouts with explicit rank membership. Attention DP, cross-node TP/EP and virtual PP stages are unsupported here. The solver preserves valid DP, clamps EP to a replica divisor that fits within one node, then enumerates TP divisible by EP with PP=N_gpu/(TP*DP), choosing the largest TP that fits VRAM.
 
-For a fixed number of GPUs, the per-GPU expert byte count depends only on the product `TP×EP`; the degree of EP splitting does not reduce per-GPU bytes any more than TP does. Moreover, non-expert weights are split only by TP and replicated by EP, so for the same number of GPUs, TP actually yields lower TPOT. The true value of EP is **scale-out**: TP is capped by the single-node card count (`TP ≤ cards per node`); when the model is too large for one node to thin out per-GPU bytes sufficiently, EP is needed to spread experts to other nodes, continuing to use more GPUs to reduce per-GPU reads and lower TPOT. In other words, "EP handles scaling, not per-GPU efficiency," at the cost of slower cross-node all-to-all; and adding GPUs for lower TPOT has diminishing returns, eventually hitting a communication wall.
+### Default Hybrid EP/TP and Automatic Layout
 
+The calculator always uses SGLang's `none` communication path. Users set total GPUs, GPUs per node, DP and EP; expert TP is derived as `TP/EP`, with no backend or expert TP limit options. The solver enumerates TP values within the per-node limit that are divisible by EP, automatically assigns remaining GPUs through `PP = N_gpu / (TP * DP)`, and chooses the largest TP that fits VRAM. PD pools are solved separately; manual layouts use the same topology validation.
 
-### Communication Primitives Comparison: all-reduce vs all-to-all
+### none Path: Replicated Inputs and Full-TP Output Reduction
 
-In one sentence: all-reduce is **aggregation** (each contributes a share, everyone gets the sum; there is computation, data positions unchanged); all-to-all is **redistribution** (data is moved to other GPUs by destination; no computation, data positions change).
+There is no Attention-DP or sequence-parallel token partitioning in this model. Following the attention TP all-reduce, every rank already holds the same `[B*N, h]` input, so no additional dispatch all-gather is needed. Each rank computes its local experts and expert-TP shards, producing a full-shaped partial output. One full-TP all-reduce combines both expert-TP and EP contributions. This output reduction remains necessary even at EP=TP, expertTP=1.
 
-```
-all-reduce (summation):
-Before: GPU0:[a0]  GPU1:[a1]  GPU2:[a2]  GPU3:[a3]     ← each holds one tensor of the same shape
-After:  GPU0:[Σa]  GPU1:[Σa]  GPU2:[Σa]  GPU3:[Σa]     ← every GPU gets the sum
-
-all-to-all (move by destination):
-Before: GPU0:[x00 x01 x02 x03]                          ← x0j = chunk on GPU0 destined for GPUj
-        GPU1:[x10 x11 x12 x13]  ...
-After:  GPU0:[x00 x10 x20 x30]                          ← GPU0 collects all chunks "sent to me"
-        GPU1:[x01 x11 x21 x31]  ...
-```
-
-| | all-reduce | all-to-all |
-|---|---|---|
-| Semantics | Sum aggregation: each GPU gets the total | Personalized exchange: data reaches its destination GPU |
-| Used in | **TP**: after splitting weights, each GPU computes a partial sum that needs to be summed | **EP**: tokens need to be moved to the GPU holding their selected experts |
-| Frequency | 2 times per layer (after attention output + after MLP output) | 2 times per MoE layer (dispatch out + combine back) |
-| Per-GPU traffic (t GPUs) | send/recv each `2(t-1)/t × msg` (ring communication) | send/recv each `(t-1)/t × msg` |
-| Communication pattern | Fixed, independent of data content | Depends on routing results (which expert each token selected), may be unbalanced |
-| Interconnect requirements | Regular, easy to optimize (ring / tree) | All-to-all exchange, worse cross-node scalability |
-
-**Which costs more?** The answer depends on the perspective.
-
-For a single call with the same `msg` → all-reduce is about 2× more expensive (ring all-reduce = reduce-scatter + allgather, two passes). But in real workloads the message sizes differ:
+[SGLang StandardDispatcher](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/moe/token_dispatcher/standard.py) explicitly all-gathers only for a specific DP/FP4 path; [FusedMoE](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/moe/fused_moe_triton/layer.py) uses `tensor_model_parallel_all_reduce` when output reduction is needed. This model selects the ordinary replicated-input path, excluding partitioned-input paths such as DPA.
 
 ```
-TP: 2 AR per layer × each ~2(t-1)/t × (B*N*h*b_act)
-    → per GPU per layer ≈ 4 × B*N*h*b_act
-
-EP: each token is replicated to k experts, but each GPU handles only 1/t of tokens; dispatch + combine combined
-    → per GPU per MoE layer ≈ 2 × B*N*k*h*b_act / t
-
-EP / TP ≈ k / (2t)        # k = experts_per_token
+X = (B / DP) * N * h * b_act       # B here is system batch
+AR(X,t) = 2*(t-1)/t * X/BW + alpha
+T_attention = L * AR(X, TP)
+T_moe       = L * AR(X, TP)
+T_comm      = T_attention + T_moe + T_pp
 ```
 
-Typical `k=8, t=8` → ratio ≈ 0.5: EP per-layer communication volume is only half of TP's, and it only occurs in MoE layers (TP communication occurs in every layer), and can overlap with expert computation — this is the communication-side reason why large MoE uses EP + DP rather than giant TP groups across nodes.
+Ring all-reduce includes both reduce-scatter and all-gather; adding a dispatch all-gather or EP all-to-all would double-count/misrepresent this path. TP=1 has zero communication. `tpCommOverlap` applies to attention reductions, while the historical `epCommOverlap` field applies to MoE output reductions, including EP=1. Dense attention and MLP reductions both use `tpCommOverlap`.
 
-The bytes saved by all-to-all come at the cost of two hidden expenses: ① routing imbalance (GPUs with popular experts receive and compute more, long-tail waiting); ② topology dependence (all-to-all exchange scales poorly over cross-node InfiniBand).
+For memory, the MoE boundary retains full input and partial output activation buffers of shape `[B/DP*N,h]`, with an in-place output reduction approximation. These are not divided by TP or PP, nor multiplied by layers or top-k. Take the peak of these buffers and attention temporary activations, rather than summing disjoint peaks. Use N=inputLen for colocated/Prefill pools and N=1 for Decode-only pools. Buffers feed `activationBytes`, OOM, `bMax` and `bMaxFullLen`; Draft/Main alternate, so their activation peaks are combined with max.
 
-> This document does not consider MoE routing imbalance scenarios; experts are assumed to be uniformly routed.
+Expert GEMM workspace, routing indices, NCCL internal scratch, allocator overhead and imbalance are not modeled precisely. This is a static live-layer buffer estimate, not a measured peak-memory guarantee.
 
 ### Generic Communication Cost Model (Bandwidth Term + Latency Term, Both Required)
 
@@ -407,9 +371,9 @@ T_ar = n_ar * ( 2(t-1)/t * msg / BW + α )
          │         │        │    └ link bandwidth
          │         │        └ message size per call (prefill: B*N*h*b_act; decode: B*h*b_act)
          │         └ total transfer volume for one ring all-reduce (reduce-scatter + all-gather)
-         └ number of all-reduce per layer = 2 (after attention output + after MLP output)
+         └ Dense/MoE: 2 per layer, both on full TP
 ```
-- **EP (all-to-all)**: dispatch + combine twice per MoE layer; bandwidth and α terms are isomorphic
+- **MoE output**: one full-TP all-reduce per layer, combining both EP and expert-TP partials; no extra all-to-all.
 - **PP**: point-to-point activation transfer between stages. Each inter-stage link transfers the entire batch's hidden state `B × N_in × h × b_act`; `(pp-1)` links operate in parallel, so makespan = `B × N_in × h × b_act / BW`. Bandwidth is selected heuristically: "single-node → intra-node, multi-node → inter-node." Pipeline fill/drain (bubble) is not modeled (see Assumption 5); P2P latency is a low-order term and is omitted
 - **PD Disaggregation**: one-shot KV cache transfer, `KV_total / BW_inter-node`
 
@@ -438,11 +402,11 @@ FLOPs_prefill = B * N_in * flops_per_token + 4 * L * N_in^2 * (q_heads * head_di
                          │                                        (independent of FlashAttention, see §2)
                          └ matrix multiplication term: total token count × FLOPs per token
 
-T_compute = FLOPs_prefill / (N_gpu * Peak_FLOPs * MFU)
+T_compute = FLOPs_prefill / ((N_gpu / DP) * Peak_FLOPs * MFU)
                             └────────────┬────────────┘
-                                         └ cluster effective compute (GPU count × per-GPU peak × utilization)
+                                         └ per-replica effective compute (GPU count / DP × per-GPU peak × utilization)
 
-T_comm = TP all-reduce per layer + EP all-to-all + PP P2P
+T_comm = attention/MLP all-reduce per layer + PP P2P
 TTFT   = T_compute + non_overlapped_comm (+ KV transfer if PD-disaggregated)
 ```
 
@@ -456,7 +420,7 @@ bytes_per_step = W_read_per_step / (t * p) + kv_per_token / (t * p) * S_history 
                          │            └ sharding factor (weights split by TP × PP)
                          └ weight bytes to read per step (dense = full; MoE varies with batch expert coverage, see below)
 
-T_step = bytes_per_step / BW_eff + T_tp_comm
+T_step = bytes_per_step / BW_eff + T_comm_exposed
          └───────┬──────┘ └─┬─┘    └───┬───┘
                  │          │          └ TP communication time (see §5 generic formula)
                  │          └ per-GPU effective memory bandwidth (= gpu.bwGbps × bwEffDecode)

@@ -78,13 +78,63 @@ describe('solveParallelLayout', () => {
 
   it('keeps user EP for MoE when it divides and shards expert weights', () => {
     // Qwen3 235B fp16 = 470 GB total. On 8xH100 (72 GB usable each = 576 GB)
-    // it only fits when experts are sharded: TP=2 x EP=4 divides weights by 8.
+    // TP=8, EP=4 uses expert TP=2 and divides all weights by 8.
     const r = solveParallelLayout(
       baseInput({ model: qwen3Moe, ep: 4, weightQuant: 'fp16', kvQuant: 'fp16' }),
     );
     expect(r.ep).toBe(4);
     expect(r.chosen).not.toBeNull();
-    expect(r.chosen!.tp * r.chosen!.pp * r.chosen!.ep * r.chosen!.dp).toBe(8);
+    expect(r.chosen!.tp * r.chosen!.pp * r.chosen!.dp).toBe(8);
+  });
+
+  it('keeps TP=8 when EP=8 shares the same 8 GPUs', () => {
+    const r = solveParallelLayout(baseInput({ model: qwen3Moe, ep: 8 }));
+    expect(r.issues).toEqual([]);
+    expect(r.chosen).toEqual({ tp: 8, ep: 8, pp: 1, dp: 1 });
+    expect(r.feasibleLayouts).toEqual([r.chosen]);
+    const multi = solveParallelLayout(baseInput({ model: qwen3Moe, ep: 8, numGpus: 16 }));
+    expect(multi.chosen).toEqual({ tp: 8, ep: 8, pp: 2, dp: 1 });
+  });
+
+  it('clamps EP to stage capacity and preserves valid non-power-of-two EP', () => {
+    const clamped = solveParallelLayout(baseInput({ model: qwen3Moe, ep: 16, numGpus: 16 }));
+    expect(clamped.ep).toBe(8);
+    expect(clamped.issues.length).toBe(1);
+    const hybrid = solveParallelLayout(baseInput({ model: qwen3Moe, ep: 3, numGpus: 24 }));
+    expect(hybrid.ep).toBe(3);
+    expect(hybrid.issues).toEqual([]);
+    expect(hybrid.chosen).toEqual({ tp: 6, ep: 3, pp: 4, dp: 1 });
+  });
+
+  it('automatically allocates PP across nodes for hybrid EP/TP', () => {
+    const singleNode = solveParallelLayout(baseInput({ model: qwen3Moe, ep: 2 }));
+    expect(singleNode.chosen).toEqual({ tp: 8, pp: 1, ep: 2, dp: 1 });
+    const multiNode = solveParallelLayout(baseInput({ model: qwen3Moe, ep: 2, numGpus: 32 }));
+    expect(multiNode.chosen).toEqual({ tp: 8, pp: 4, ep: 2, dp: 1 });
+    expect(multiNode.issues).toEqual([]);
+  });
+
+  it('retains a best-effort MoE layout when VRAM is insufficient', () => {
+    const oversized: ModelSpec = { ...qwen3Moe, paramsB: 400 };
+    const result = solveParallelLayout(baseInput({ model: oversized, ep: 8 }));
+    expect(result.chosen).toBeNull();
+    expect(result.bestEffort).toEqual({ tp: 8, pp: 1, ep: 8, dp: 1 });
+    expect(result.issues).toEqual([]);
+  });
+
+  it('does not invent a memory advantage for TP=1 PP=8 on the reported Qwen/L4 workload', () => {
+    const input = baseInput({ model: model('qwen3_6_35b_a3b'), gpu: gpu('l4'),
+      workload: { batchSize: 1000, inputLen: 1024, outputLen: 1024 },
+      weightQuant: 'bf16', kvQuant: 'bf16',
+    });
+    for (const ep of [1, 2]) {
+      const result = solveParallelLayout({ ...input, ep });
+      expect(result.chosen).toBeNull();
+      expect(result.feasibleLayouts).toEqual([]);
+      expect(result.issues).toEqual([]);
+      const reducedBatch = solveParallelLayout({ ...input, ep, workload: { ...input.workload, batchSize: 950 } });
+      expect(reducedBatch.chosen).toEqual({ tp: 8, ep, pp: 1, dp: 1 });
+    }
   });
 
   it('respects DP partitioning when DP divides the GPU count', () => {
@@ -105,8 +155,9 @@ describe('solveParallelLayout', () => {
   it('produces layouts that pass validateLayout (product = N_gpu, TP <= gpusPerNode)', () => {
     const r = solveParallelLayout(baseInput({ model: qwen3Moe, ep: 2, numGpus: 16, dp: 2 }));
     for (const l of r.feasibleLayouts) {
-      expect(l.tp * l.ep * l.pp * l.dp).toBe(16);
+      expect(l.tp * l.pp * l.dp).toBe(16);
       expect(l.tp).toBeLessThanOrEqual(8);
+      expect(l.tp % l.ep).toBe(0);
     }
   });
 });

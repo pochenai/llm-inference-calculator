@@ -16,9 +16,8 @@ export interface Calibration {
   // Fraction of TP all-reduce time overlapped with compute (ideal = 1,
   // i.e. communication fully hidden; 0 = fully exposed on the critical path).
   tpCommOverlap: number;
-  // Fraction of EP all-to-all time overlapped with compute (ideal = 1).
-  // EP all-to-all is asynchronous point-to-point and typically overlaps
-  // better than TP's synchronous per-layer all-reduce.
+  // Fraction of the MoE output full-TP all-reduce hidden by compute.
+  // Historical field name retained for URL/API compatibility; applies even at EP=1.
   epCommOverlap: number;
   // Fraction of PP point-to-point activation transfer overlapped with compute
   // (ideal = 1). Pipeline P2P of successive microbatches overlaps well once

@@ -23,7 +23,7 @@ export interface MemoryOptions {
 export interface VramBreakdown {
   weightsBytes: number; // per GPU (main weights only, for backward compat)
   kvBytes: number; // per GPU, at full workload length
-  activationBytes: number; // per GPU
+  activationBytes: number; // per GPU, includes replicated MoE collective boundary buffers
   overheadBytes: number;
   totalBytes: number;
   capacityBytes: number; // vram * (1 - headroom)
@@ -52,6 +52,24 @@ export function activationBytesPerSeq(
   // (The batch factor B is applied by the caller in vramBreakdown.)
   const scoreMatrix = derived.qHeads * workload.inputLen * workload.inputLen * B_ACT;
   return base + scoreMatrix;
+}
+
+// Peak live layer/stage buffers, per sequence. Standard none-mode MoE keeps
+// full hidden input + partial output on each rank, with in-place all-reduce.
+export function activationBytesPerGpu(
+  model: ModelSpec,
+  derived: DerivedConstants,
+  layout: ParallelLayout,
+  workload: Workload,
+  flashAttention: boolean,
+): number {
+  const attention = activationBytesPerSeq(model, derived, workload, flashAttention) /
+    shardFactors(layout).kvAndActivation;
+  const moeBoundary = model.type === 'moe'
+    ? 2 * workload.inputLen * model.hiddenSize * B_ACT : 0;
+  // Buffers are reused between layers/stages; take the peak, not their sum.
+  // shortcut: excludes expert GEMM workspace and NCCL internal buffers; calibrate for real OOM limits.
+  return Math.max(attention, moeBoundary);
 }
 
 export function weightsPerGpu(derived: DerivedConstants, model: ModelSpec, layout: ParallelLayout): number {
@@ -93,8 +111,8 @@ export function vramBreakdown(
     seqLen = workload.inputLen + Math.ceil(workload.outputLen / 2);
   }
   const mainKvPerSeq = derived.kv.totalBytes(seqLen) / sf.kvAndActivation;
-  const mainActPerSeq =
-    activationBytesPerSeq(model, derived, workload, opts.flashAttention) / sf.kvAndActivation;
+  const activationWorkload = opts.pdMode === PD_DECODE ? { ...workload, inputLen: 1 } : workload;
+  const mainActPerSeq = activationBytesPerGpu(model, derived, layout, activationWorkload, opts.flashAttention);
   const mainWeights = weightsPerGpu(derived, model, layout);
 
   // Speculative decoding: account for draft model in VRAM
@@ -109,8 +127,7 @@ export function vramBreakdown(
     const draftLayout: ParallelLayout = { tp: draftTp, pp: 1, ep: 1, dp: 1 };
     draftWeights = weightsPerGpu(draftDerived, draftModel, draftLayout);
     draftKvPerSeq = draftDerived.kv.totalBytes(seqLen) / draftTp;
-    draftActPerSeq =
-      activationBytesPerSeq(draftModel, draftDerived, workload, opts.flashAttention) / draftTp;
+    draftActPerSeq = activationBytesPerGpu(draftModel, draftDerived, draftLayout, activationWorkload, opts.flashAttention);
 
     totalWeights = mainWeights + draftWeights;
     kvPerSeqTotal = mainKvPerSeq + draftKvPerSeq;
@@ -134,9 +151,9 @@ export function vramBreakdown(
   // This is the hard capacity ceiling — any request can grow up to full length.
   const fullSeqLen = workload.inputLen + workload.outputLen;
   const fullKvPerSeq = derived.kv.totalBytes(fullSeqLen) / sf.kvAndActivation;
-  const fullActPerSeq =
-    activationBytesPerSeq(model, derived, workload, opts.flashAttention) / sf.kvAndActivation;
-  const fullPerSeq = fullKvPerSeq + fullActPerSeq;
+  const draftFullKvPerSeq = draftWeights !== undefined && draftDerived && draftTp
+    ? draftDerived.kv.totalBytes(fullSeqLen) / draftTp : 0;
+  const fullPerSeq = fullKvPerSeq + draftFullKvPerSeq + actPerSeq;
   const bMaxFullLen = budget > 0 && fullPerSeq > 0 ? Math.floor(budget / fullPerSeq) : 0;
 
   const result: VramBreakdown = {

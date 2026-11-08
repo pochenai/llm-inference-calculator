@@ -35,16 +35,10 @@ export function ringAllreduceMs(msgBytes: number, tp: number, comm: CommModel): 
   return bandwidthTermMs + comm.alphaIntraMs;
 }
 
-// One all-to-all call (EP dispatch or combine), in ms.
-export function allToAllMs(sendBytes: number, ep: number, comm: CommModel): number {
-  if (ep <= 1) return 0;
-  return (sendBytes / comm.intraBwBps) * 1e3 + comm.alphaIntraMs;
-}
-
 export interface PrefillDetail {
   flops: number;
   tComputeMs: number; // ideal compute time
-  tCommMs: number; // total comm time (TP all-reduce + EP all-to-all + PP P2P)
+  tCommMs: number; // total comm time (attention/MLP all-reduce + PP P2P)
   ttftMs: number;
 }
 
@@ -70,22 +64,18 @@ export function prefillTime(inp: PhaseInput, numGpus: number): PrefillDetail {
   const flopsAttn = attentionQuadFlops(model, derived.kv, nIn) * B;
   const flops = flopsMatmul + flopsAttn;
 
-  const clusterFlops = numGpus * peakFlopsOf(gpu, inp.weightQuant) * cal.mfuPrefill;
+  const clusterFlops = (numGpus / layout.dp) * peakFlopsOf(gpu, inp.weightQuant) * cal.mfuPrefill;
   const tComputeMs = (flops / clusterFlops) * 1e3;
   // NOTE: PP pipeline bubble is intentionally NOT modeled (see README assumption);
   // real schedulers minimize it, and a (B+pp-1)/B estimate was too pessimistic.
 
-  // TP: 2 all-reduces per layer (after attention output, after MLP output).
+  // Standard TP replicates the input: no additional dispatch all-gather.
+  // MoE combines expert-TP partials AND EP contributions with one full TP
+  // all-reduce, whose ring bandwidth term already includes all-gather.
   const msgBytes = B * nIn * model.hiddenSize * B_ACT;
-  const tTpMs = model.layers * 2 * ringAllreduceMs(msgBytes, layout.tp, comm);
-
-  // EP: dispatch + combine per MoE layer (v1: all layers of a MoE model are MoE).
-  let tEpMs = 0;
-  if (model.type === 'moe' && model.moe && layout.ep > 1) {
-    const buffer = B * nIn * model.moe.expertsPerToken * model.hiddenSize * B_ACT;
-    const sendBytes = (buffer * (layout.ep - 1)) / layout.ep;
-    tEpMs = model.layers * 2 * allToAllMs(sendBytes, layout.ep, comm);
-  }
+  const reductionMs = model.layers * ringAllreduceMs(msgBytes, layout.tp, comm);
+  const tTpMs = model.type === 'moe' ? reductionMs : 2 * reductionMs;
+  const tEpMs = model.type === 'moe' ? reductionMs : 0;
 
   // PP: point-to-point activation transfer across (pp-1) stage boundaries.
   // The batch flows as B microbatches; each boundary link carries all B of
@@ -159,16 +149,11 @@ export function decodeStepTime(inp: PhaseInput, sHistoryOverride?: number): Deco
   const bytesPerStep = weightsReadBytes + kvReadBytes;
   const tBandwidthMs = (bytesPerStep / (gpu.bwGbps * 1e9 * cal.bwEffDecode)) * 1e3;
 
-  // TP comm per step: decode advances one token per sequence, msg = B * h * b_act.
+  // Same full-TP reductions as prefill, with one token per sequence.
   const msgBytes = B * model.hiddenSize * B_ACT;
-  const tTpMs = model.layers * 2 * ringAllreduceMs(msgBytes, layout.tp, comm);
-
-  let tEpMs = 0;
-  if (model.type === 'moe' && model.moe && layout.ep > 1) {
-    const buffer = B * model.moe.expertsPerToken * model.hiddenSize * B_ACT;
-    const sendBytes = (buffer * (layout.ep - 1)) / layout.ep;
-    tEpMs = model.layers * 2 * allToAllMs(sendBytes, layout.ep, comm);
-  }
+  const reductionMs = model.layers * ringAllreduceMs(msgBytes, layout.tp, comm);
+  const tTpMs = model.type === 'moe' ? reductionMs : 2 * reductionMs;
+  const tEpMs = model.type === 'moe' ? reductionMs : 0;
 
   const tCommMs = tTpMs + tEpMs;
   const exposedTpMs = exposedComm(tTpMs, cal.tpCommOverlap);

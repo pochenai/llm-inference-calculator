@@ -65,10 +65,10 @@ export interface Interconnect {
 }
 
 export interface ParallelLayout {
-  tp: number;
-  pp: number;
-  ep: number; // must be 1 for dense models
-  dp: number;
+  tp: number; // physical ranks per stage; also attention TP (no Attention DP)
+  pp: number; // disjoint pipeline stages
+  ep: number; // divides tp; expert TP = tp/ep; dense requires 1
+  dp: number; // independent full-model replicas; GPUs = tp * pp * dp
 }
 
 // Prefill-Decode disaggregation: two independent GPU pools.

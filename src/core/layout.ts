@@ -2,7 +2,12 @@
 
 import type { ModelSpec, ParallelLayout } from './types';
 
-// Validate TP * EP * PP * DP = N_gpu and structural rules.
+// Uniform placement: EP partitions the TP ranks within each PP stage.
+export function gpuCount(layout: ParallelLayout): number {
+  return layout.tp * layout.pp * layout.dp;
+}
+
+// Validate TP * PP * DP = N_gpu, EP | TP, and structural rules.
 // Returns a list of error messages (empty = valid).
 export function validateLayout(
   layout: ParallelLayout,
@@ -18,12 +23,15 @@ export function validateLayout(
   }
   if (errors.length > 0) return errors;
 
-  const product = tp * ep * pp * dp;
+  const product = gpuCount(layout);
   if (product !== numGpus) {
-    errors.push(`TP*EP*PP*DP = ${product} but N_gpu = ${numGpus}`);
+    errors.push(`TP*PP*DP = ${product} but N_gpu = ${numGpus}`);
   }
   if (ep > 1 && model.type !== 'moe') {
     errors.push(`EP = ${ep} requires a MoE model ('${model.id}' is dense)`);
+  }
+  if (tp % ep !== 0) {
+    errors.push(`EP = ${ep} must divide TP = ${tp} (expert TP = TP/EP)`);
   }
   if (tp > gpusPerNode) {
     errors.push(`TP = ${tp} exceeds gpusPerNode = ${gpusPerNode} (TP must fit within one node)`);
@@ -34,9 +42,8 @@ export function validateLayout(
 export interface ShardFactors {
   // Divisor for non-expert weights (attention, shared experts, embeddings).
   weightNonExpert: number;
-  // Divisor for routed expert weights (EP distributes whole experts,
-  // TP further shards within the EP group). Never apply TP and EP to the
-  // same weights twice beyond this product.
+  // EP distributes experts, expert TP = TP/EP shards each expert.
+  // EP * expert TP = TP: EP does not add another weight divisor.
   weightExpert: number;
   // Divisor for KV cache and activations (attention-side, TP/PP only).
   kvAndActivation: number;
@@ -45,7 +52,7 @@ export interface ShardFactors {
 export function shardFactors(layout: ParallelLayout): ShardFactors {
   return {
     weightNonExpert: layout.tp * layout.pp,
-    weightExpert: layout.tp * layout.ep * layout.pp,
+    weightExpert: layout.tp * layout.pp,
     kvAndActivation: layout.tp * layout.pp,
   };
 }

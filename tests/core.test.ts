@@ -5,8 +5,8 @@ import type { ModelSpec, SystemSpec } from '../src/core/types.js';
 import { model } from '../src/data/models/index.js';
 import { gpu } from '../src/data/gpus/nvidia/index.js';
 import { deriveConstants, nonExpertParamsB, buildKvGeometry, attentionQuadFlops } from '../src/core/model.js';
-import { activationBytesPerSeq } from '../src/core/memory.js';
-import { validateLayout } from '../src/core/layout.js';
+import { activationBytesPerGpu, activationBytesPerSeq } from '../src/core/memory.js';
+import { gpuCount, shardFactors, validateLayout } from '../src/core/layout.js';
 import { expertCoverage, ringAllreduceMs } from '../src/core/latency.js';
 import { evaluate as evaluateResult } from '../src/core/metrics.js';
 import type { EvaluationResult } from '../src/core/metrics.js';
@@ -91,15 +91,128 @@ describe('model derived constants', () => {
 describe('layout validation', () => {
   it('rejects product mismatch, EP on dense, and cross-node TP', () => {
     expect(validateLayout({ tp: 4, pp: 1, ep: 1, dp: 1 }, llama70b, 8, 8)).toEqual([
-      'TP*EP*PP*DP = 4 but N_gpu = 8',
+      'TP*PP*DP = 4 but N_gpu = 8',
     ]);
-    expect(validateLayout({ tp: 8, pp: 1, ep: 2, dp: 1 }, llama70b, 16, 8)[0]).toContain(
+    expect(validateLayout({ tp: 8, pp: 1, ep: 2, dp: 1 }, llama70b, 8, 8)[0]).toContain(
       'requires a MoE model',
     );
     expect(validateLayout({ tp: 16, pp: 1, ep: 1, dp: 1 }, llama70b, 16, 8)[0]).toContain(
       'exceeds gpusPerNode',
     );
     expect(validateLayout({ tp: 8, pp: 1, ep: 1, dp: 1 }, llama70b, 8, 8)).toEqual([]);
+  });
+});
+
+describe('shared TP/EP placement', () => {
+  it('counts physical ranks once and requires EP to divide stage TP', () => {
+    const layout = { tp: 8, pp: 1, ep: 8, dp: 1 };
+    expect(gpuCount(layout)).toBe(8);
+    expect(validateLayout(layout, qwen3Moe, 8, 8)).toEqual([]);
+    expect(gpuCount({ ...layout, pp: 2, dp: 2 })).toBe(32);
+    expect(shardFactors(layout)).toEqual({ weightNonExpert: 8, weightExpert: 8, kvAndActivation: 8 });
+    expect(validateLayout({ ...layout, ep: 3 }, qwen3Moe, 8, 8).join()).toContain('must divide TP');
+    expect(validateLayout({ ...layout, tp: 1 }, qwen3Moe, 1, 8).join()).toContain('must divide TP');
+  });
+
+  it('uses full TP reductions with no extra all-gather or all-to-all for any EP', () => {
+    const spec = llama8xH100({ model: qwen3Moe });
+    const tpOnly = evaluate(spec, { ...IDEAL, tpCommOverlap: 0, epCommOverlap: 0, alphaIntraMs: 0.01 });
+    for (const ep of [2, 4, 8]) {
+      const result = evaluate({ ...spec, layout: { ...spec.layout, ep } },
+        { ...IDEAL, tpCommOverlap: 0, epCommOverlap: 0, alphaIntraMs: 0.01 });
+      expect(result.memory).toEqual(tpOnly.memory);
+      expect(result.decode.weightsReadBytes).toBe(tpOnly.decode.weightsReadBytes);
+      expect(result.prefill.tComputeMs).toBe(tpOnly.prefill.tComputeMs);
+      expect(result.prefillPeakFlops).toBe(tpOnly.prefillPeakFlops);
+      expect(result.decode.tCommMs).toBe(tpOnly.decode.tCommMs);
+    }
+    const fullEp = evaluate({ ...spec, layout: { ...spec.layout, ep: 8 } });
+    const comm = { intraBwBps: 900e9, interBwBps: 50e9, alphaIntraMs: 0, alphaInterMs: 0 };
+    const msg = spec.workload.batchSize * spec.model.hiddenSize * 2;
+    const expectedDecode = 2 * spec.model.layers * ringAllreduceMs(msg, 8, comm);
+    expect(fullEp.decode.tCommMs).toBeCloseTo(expectedDecode, 9);
+    expect(fullEp.prefill.tCommMs).toBeCloseTo(expectedDecode * spec.workload.inputLen, 9);
+    const calibrated = evaluate({ ...spec, layout: { ...spec.layout, ep: 8 } },
+      { ...IDEAL, tpCommOverlap: 0, epCommOverlap: 0, alphaIntraMs: 0.01 });
+    expect(calibrated.decode.tpotMs - calibrated.decode.tBandwidthMs).toBeCloseTo(
+      expectedDecode + 2 * spec.model.layers * 0.01, 9);
+    // The MoE reduction still spans TP when each expert is whole (EP=TP).
+    const noMoeOverlap = evaluate(spec, { ...IDEAL, epCommOverlap: 0 });
+    expect(noMoeOverlap.decode.tpotMs - noMoeOverlap.decode.tBandwidthMs).toBeCloseTo(expectedDecode / 2, 9);
+  });
+
+  it('accepts multi-stage hybrid layouts directly and in both PD pools', () => {
+    const layout = { tp: 8, ep: 2, pp: 4, dp: 1 };
+    const spec = llama8xH100({ model: qwen3Moe, layout });
+    expect(evaluateResult(spec).ok).toBe(true);
+    const singleStage = { ...layout, pp: 1 };
+    for (const pool of ['prefill', 'decode'] as const) {
+      const pd = evaluateResult({ ...spec, disagg: {
+        prefillGpus: pool === 'prefill' ? 32 : 8,
+        decodeGpus: pool === 'decode' ? 32 : 8,
+        prefillLayout: pool === 'prefill' ? layout : singleStage,
+        decodeLayout: pool === 'decode' ? layout : singleStage,
+        kvTransferOverlap: 1,
+      } });
+      expect(pd.ok).toBe(true);
+    }
+  });
+
+  it('accounts for live MoE input/output buffers once per rank in VRAM and batch limits', () => {
+    const spec = llama8xH100({ model: qwen3Moe });
+    const derived = deriveConstants(qwen3Moe, spec.weightQuant, spec.kvQuant);
+    const perSeq = 2 * spec.workload.inputLen * qwen3Moe.hiddenSize * 2;
+    expect(activationBytesPerGpu(qwen3Moe, derived, spec.layout, spec.workload, true)).toBe(perSeq);
+    // Neither TP nor layer-wise PP partitions a live full hidden buffer.
+    expect(activationBytesPerGpu(qwen3Moe, derived, { ...spec.layout, pp: 2 }, spec.workload, true)).toBe(perSeq);
+    expect(activationBytesPerGpu(qwen3Moe, derived, { tp: 1, ep: 1, pp: 8, dp: 1 }, spec.workload, true)).toBe(perSeq);
+    const result = evaluate(spec);
+    expect(result.memory.activationBytes).toBe(perSeq * spec.workload.batchSize);
+    const budget = result.memory.capacityBytes - result.memory.weightsBytes - result.memory.overheadBytes;
+    const kvPerSeq = result.memory.kvBytes / spec.workload.batchSize;
+    expect(result.memory.bMax).toBe(Math.floor(budget / (kvPerSeq + perSeq)));
+    const fullKv = derived.kv.totalBytes(spec.workload.inputLen + spec.workload.outputLen) / 8;
+    expect(result.memory.bMaxFullLen).toBe(Math.floor(budget / (fullKv + perSeq)));
+    // The replicated buffer changes the actual feasibility boundary.
+    const capacity = result.memory.totalBytes - perSeq;
+    const almostFits = evaluate({ ...spec, gpu: { ...h100, vramGb: capacity / (1 - spec.headroom) / 1e9 } });
+    expect(almostFits.feasible).toBe(false);
+    // FlashAttention-off score storage can dominate; do not add disjoint peaks.
+    const scorePeak = activationBytesPerSeq(qwen3Moe, derived, spec.workload, false) / 8;
+    expect(activationBytesPerGpu(qwen3Moe, derived, spec.layout, spec.workload, false)).toBe(Math.max(perSeq, scorePeak));
+    const pd = evaluate({ ...spec, disagg: {
+      prefillGpus: 8, decodeGpus: 8, prefillLayout: spec.layout, decodeLayout: spec.layout,
+      kvTransferOverlap: 1,
+    } });
+    expect(pd.memoryPrefillPool!.activationBytes).toBe(perSeq * spec.workload.batchSize);
+    expect(pd.memory.activationBytes).toBe(2 * qwen3Moe.hiddenSize * 2 * spec.workload.batchSize);
+    const single = evaluate({ ...spec, layout: { tp: 1, pp: 1, ep: 1, dp: 1 } });
+    expect(single.decode.tCommMs).toBe(0);
+  });
+
+  it('uses per-replica batch and compute without double-counting DP', () => {
+    const single = evaluate(llama8xH100());
+    const replicated = evaluate(llama8xH100({
+      layout: { tp: 8, ep: 1, pp: 1, dp: 2 },
+      workload: { batchSize: 16, inputLen: 2048, outputLen: 512 },
+    }));
+    expect(replicated.memory).toEqual(single.memory);
+    expect(replicated.prefill.ttftMs).toBe(single.prefill.ttftMs);
+    expect(replicated.decode.tpotMs).toBe(single.decode.tpotMs);
+    expect(replicated.prefillComputeUtilization).toBe(single.prefillComputeUtilization);
+    expect(replicated.prefillActualFlops).toBe(2 * single.prefillActualFlops);
+    expect(replicated.throughputTps).toBe(2 * single.throughputTps);
+  });
+
+  it('validates shared EP layouts independently in both PD pools', () => {
+    const layout = { tp: 8, ep: 8, pp: 1, dp: 1 };
+    const spec = llama8xH100({ model: qwen3Moe, layout, disagg: {
+      prefillGpus: 8, decodeGpus: 8, prefillLayout: layout, decodeLayout: layout, kvTransferOverlap: 1,
+    } });
+    expect(evaluateResult(spec).ok).toBe(true);
+    const invalid = evaluateResult({ ...spec, disagg: { ...spec.disagg!, decodeGpus: 64 } });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) expect(invalid.error.code).toBe('invalid-layout');
   });
 });
 
@@ -201,15 +314,15 @@ describe('latency model (ideal values)', () => {
       workload: { batchSize: 1, inputLen: 1024, outputLen: 128 },
       weightQuant: 'fp16',
       kvQuant: 'fp16',
-      layout: { tp: 2, pp: 1, ep: 4, dp: 1 },
+      layout: { tp: 8, pp: 1, ep: 4, dp: 1 },
       flashAttention: true,
       headroom: 0.1,
     };
     const r = evaluate(spec);
     expect(r.decode.expertCoverage).toBeCloseTo(8 / 128, 10);
-    // non-expert 15.6 GB / tp2 + coverage * 454.4 GB / (tp2*ep4)
+    // non-expert and routed expert bytes both sharded across 8 stage ranks
     const expectRead =
-      (7.8e9 * 2) / 2 + ((235 - 7.8) * 1e9 * 2 * (8 / 128)) / 8;
+      (7.8e9 * 2) / 8 + ((235 - 7.8) * 1e9 * 2 * (8 / 128)) / 8;
     expect(r.decode.weightsReadBytes).toBeCloseTo(expectRead, -6);
   });
 
