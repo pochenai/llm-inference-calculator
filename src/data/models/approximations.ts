@@ -1,6 +1,7 @@
 // Static owner/consumer counts from the pinned V4.1 inference configuration.
 // Native cache storage is modeled separately from attention reads and execution.
 export const DEEPSEEK_V41_APPROXIMATION = {
+  ced: { encoderLayers: 20, encoderActiveParamsB: 8, replayTokens: 128 },
   kvApproximation: {
     mainDim: 512,
     indexDim: 128,

@@ -290,8 +290,7 @@ TP replication and PP placement together, rather than a single sharing multiplie
 PD transfer counts unique logical caches, excluding internal target TP/PP distribution.
 Extra cross-PP producer-to-consumer transfer time is omitted. Sliding-cache producers may
 retain full temporary KV during whole-prompt prefill; activation peaks remain approximate.
-Sparse indexer buffers/selection, and V4.1 CED/CSA2/SWA replay plus phase-specific compute,
-remain explicitly approximate.
+Sparse indexer buffers and engine scheduling remain omitted. V4.1 uses the static approximations below.
 
 
 ### DeepSeek V4.1: Shared Latent Banks
@@ -353,6 +352,24 @@ This follows the [report's optimized hierarchy](https://arxiv.org/html/2609.1996
 not the reference Python path that computes dense index scores before masking. It assumes candidate gathers
 avoid full scans; block selection/sorting and candidate-buffer overhead are omitted.
 TP replicas still read local index banks while index query-head compute is partitioned by TP.
+
+### V4.1 CED Prefill and Pipeline Stages
+
+CED runs all prompt tokens through 20 encoder layers (8B active parameters) and only the last
+`R=min(N,128)` through 20 decoder layers (another 8B). Decode keeps the full 16B activation count.
+Prefill linear work is `2*B*(8e9*N+8e9*R)`, without reducing resident model weights or expert-weight coverage.
+Consumer attention and index FLOPs use N encoder queries and R decoder queries against the full prompt's banks.
+Decoder window replay attends within the replay segment. Encoder selection retains the quadratic `12288*B*N²` term.
+For N<=128 this estimate recovers full-depth execution; for long prompts linear work approaches half.
+This models the [report's bounded replay](https://arxiv.org/html/2609.19969v1#S3.SS2.SSS2), which approximates decoder SWA states.
+
+TP reductions also use N encoder tokens and R decoder tokens, including latency for both layer sets.
+With PP, contiguous stages may be imbalanced: compute time is `max(stage FLOPs)/(TP*GPU FLOPS*MFU)`.
+Linear parameters are uniform within each phase; consumer layers follow their stage, and index work is apportioned
+uniformly within each cache group if PP splits it. PP activation transfer conservatively retains the full-prompt size.
+No pipeline bubbles, replay scheduling, extra indexer collectives, prefix-hit reconstruction or DSpark are simulated.
+EP remains the existing shared-rank MoE model (`GPUs=TP*PP*DP`, `expert TP=TP/EP`); CED never divides
+resident expert weights by the prefill activation ratio. Weight reads and decode communication retain all 40 layers.
 
 ## 4. VRAM Capacity Modeling
 

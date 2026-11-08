@@ -7,6 +7,9 @@ import type { ModelSpec, SystemSpec } from '../src/core/types';
 import { attentionQuadFlops, buildKvGeometry, deriveConstants } from '../src/core/model';
 import { evaluate } from '../src/core/metrics';
 import { unwrap } from '../src/core/errors';
+import { IDEAL } from '../src/core/calibration';
+import { buildCommModel, ringAllreduceMs } from '../src/core/latency';
+import { peakFlopsOf, resolveInterconnect } from '../src/core/hardware';
 
 const sources = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v41-configs.json', import.meta.url), 'utf8')) as Record<string, {
   revision: string;
@@ -15,6 +18,10 @@ const sources = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v41-configs
     kv_source_layer_ids: number[]; index_source_layer_ids: number[]; compress_ratios: number[] };
 }>;
 const m = () => model('deepseek_v4_1_flash');
+function withoutCed(): ModelSpec {
+  const { ced, ...base } = m();
+  return base;
+}
 function spec(over: Partial<SystemSpec> = {}): SystemSpec {
   return { model: m(), gpu: gpu('h100_sxm'), gpusPerNode: 8, interNodeBwGbps: 50,
     workload: { batchSize: 2, inputLen: 4096, outputLen: 1024 },
@@ -88,9 +95,9 @@ describe('DeepSeek V4.1 static model', () => {
   });
 
   it('bounds main reads and FLOPs while retaining the whole history and index scan', () => {
-    const kv = buildKvGeometry(m(), 0.5);
+    const kv = buildKvGeometry(withoutCed(), 0.5);
     const { selectedTokens, ...withoutSelection } = approx.kvApproximation;
-    const dense: ModelSpec = { ...m(), kvApproximation: withoutSelection };
+    const dense: ModelSpec = { ...withoutCed(), kvApproximation: withoutSelection };
     const full = buildKvGeometry(dense, 0.5);
     expect(full.totalBytes(8192)).toBe(kv.totalBytes(8192));
     expect(full.readBytes(8192)).toBeGreaterThan(kv.readBytes(8192));
@@ -100,33 +107,87 @@ describe('DeepSeek V4.1 static model', () => {
       const main = n * (18 * Math.min(n / 2, 512) + 20 * Math.min(n, 512));
       const window = 40 * n * Math.min(n, 128);
       const index = 2 * 32 * 128 * 6.5 * n * n;
-      expect(attentionQuadFlops(m(), kv, n)).toBe(4 * 64 * 512 * (main + window) + index);
+      expect(attentionQuadFlops(withoutCed(), kv, n)).toBe(4 * 64 * 512 * (main + window) + index);
     }
-    expect(unwrap(evaluate(spec())).prefill.flops).toBe(2 * (4096 * 32e9 + attentionQuadFlops(m(), kv, 4096)));
+    expect(unwrap(evaluate(spec({ model: withoutCed() }))).prefill.flops).toBe(2 * (4096 * 32e9 + attentionQuadFlops(withoutCed(), kv, 4096)));
     for (const selectedTokens of [0, NaN, -1, 1.5]) {
-      expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation, selectedTokens } }, 0.5)).toThrow();
+      expect(() => buildKvGeometry({ ...withoutCed(), kvApproximation: { ...approx.kvApproximation, selectedTokens } }, 0.5)).toThrow();
     }
   });
 
   it('caps later index scans at 16384 candidates without changing stored capacity', () => {
-    const kv = buildKvGeometry(m(), 0.5);
-    const flat: ModelSpec = { ...m(), kvApproximation: { ...approx.kvApproximation,
+    const kv = buildKvGeometry(withoutCed(), 0.5);
+    const flat: ModelSpec = { ...withoutCed(), kvApproximation: { ...approx.kvApproximation,
       groups: approx.kvApproximation.groups.map(({ limitedIndexers, ...g }) => g) } };
     const full = buildKvGeometry(flat, 0.5);
     for (const n of [0, 8192, 16384, 32768, 1048576]) {
       expect(kv.totalBytes(n)).toBe(full.totalBytes(n));
       const savedPositions = 4 * Math.max(0, n - 16384);
       expect(full.readBytes(n) - kv.readBytes(n)).toBe(savedPositions * 68);
-      expect(attentionQuadFlops(flat, full, n) - attentionQuadFlops(m(), kv, n))
+      expect(attentionQuadFlops(flat, full, n) - attentionQuadFlops(withoutCed(), kv, n))
         .toBe(2 * 32 * 128 * n * savedPositions);
     }
     const slope = kv.readBytes(1048576) - kv.readBytes(1048575);
     expect(slope).toBe(2.5 * 68); // three half-length encoder scans + first full decoder scan
     for (const limitedIndexers of [-1, 5, 1.5]) {
-      expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation,
+      expect(() => buildKvGeometry({ ...withoutCed(), kvApproximation: { ...approx.kvApproximation,
         groups: [{ firstLayer: 20, layers: 20, owners: 1, indexers: 5, limitedIndexers }] } }, 0.5)).toThrow();
     }
-    expect(() => buildKvGeometry({ ...m(), kvApproximation: { ...approx.kvApproximation, indexCandidateLimit: 0 } }, 0.5)).toThrow();
+    expect(() => buildKvGeometry({ ...withoutCed(), kvApproximation: { ...approx.kvApproximation, indexCandidateLimit: 0 } }, 0.5)).toThrow();
+  });
+
+  it('runs full-prompt encoder work plus bounded decoder replay, with unchanged decode and residency', () => {
+    for (const n of [1, 64, 128, 1024, 4096, 131072]) {
+      const s = spec({ workload: { batchSize: 2, inputLen: n, outputLen: 128 } });
+      const r = unwrap(evaluate(s));
+      const full = unwrap(evaluate({ ...s, model: withoutCed() }));
+      const replay = Math.min(n, 128);
+      const main = 18 * n * Math.min(n / 2, 512) + 20 * replay * Math.min(n, 512);
+      const window = 20 * n * Math.min(n, 128) + 20 * replay * replay;
+      const index = 2 * 32 * 128 * (1.5 * n * n + replay * (n + 4 * Math.min(n, 16384)));
+      const attention = 4 * 64 * 512 * (main + window) + index;
+      expect(r.prefill.flops).toBe(2 * (16e9 * (n + replay) + attention));
+      expect(r.memory.weightsBytes).toBe(full.memory.weightsBytes);
+      expect(r.memory.kvBytes).toBe(full.memory.kvBytes);
+      expect(r.decode).toEqual(full.decode);
+      if (n <= 128) expect(r.prefill).toEqual(full.prefill);
+      else expect(r.prefill.flops).toBeLessThan(full.prefill.flops);
+      const comm = buildCommModel(resolveInterconnect(s.gpu, s.interNodeBwGbps), IDEAL);
+      const collective = (tokens: number) => ringAllreduceMs(2 * tokens * 5120 * 2, 8, comm);
+      expect(r.prefill.tCommMs).toBe(2 * (20 * collective(n) + 20 * collective(replay)));
+    }
+  });
+
+  it('uses the busiest CED pipeline stage rather than assuming balanced PP compute', () => {
+    const s = spec();
+    const n = s.workload.inputLen;
+    const kv = buildKvGeometry(s.model, 0.5);
+    const encoder = 2 * (16e9 * n + attentionQuadFlops(s.model, kv, n, [0, 20]));
+    const decoder = 2 * (16e9 * 128 + attentionQuadFlops(s.model, kv, n, [20, 40]));
+    const full = unwrap(evaluate(s));
+    expect(encoder + decoder).toBe(full.prefill.flops);
+    const pp = unwrap(evaluate({ ...s, layout: { tp: 4, ep: 4, pp: 2, dp: 1 } }));
+    expect(pp.prefill.flops).toBe(full.prefill.flops);
+    expect(pp.prefill.tComputeMs).toBe(Math.max(encoder, decoder) / (4 * peakFlopsOf(s.gpu, 'bf16')) * 1e3);
+    expect(pp.prefill.tComputeMs).toBeGreaterThan(full.prefill.tComputeMs);
+    for (const stages of [1, 2, 4, 8]) {
+      const stagesAttention = Array.from({ length: stages }, (_, i) => attentionQuadFlops(s.model, kv, n,
+        [Math.ceil(i * 40 / stages), Math.ceil((i + 1) * 40 / stages)])).reduce((sum, x) => sum + x, 0);
+      expect(stagesAttention / attentionQuadFlops(s.model, kv, n)).toBeCloseTo(1, 12);
+    }
+  });
+
+  it('rejects invalid CED phase metadata and groups crossing the phase boundary', () => {
+    for (const ced of [
+      { ...approx.ced, encoderLayers: 0 }, { ...approx.ced, encoderLayers: 40 },
+      { ...approx.ced, replayTokens: 0 }, { ...approx.ced, replayTokens: NaN },
+      { ...approx.ced, encoderActiveParamsB: 16 }, { ...approx.ced, encoderActiveParamsB: -1 },
+      { ...approx.ced, encoderLayers: 21 },
+    ]) {
+      const r = evaluate(spec({ model: { ...m(), ced } }));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.code).toBe('invalid-model-approximation');
+    }
   });
 
   it('replicates latent caches across TP and EP and conservatively places PP copies', () => {

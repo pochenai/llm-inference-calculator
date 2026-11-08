@@ -285,7 +285,7 @@ DP 仍通过每副本 batch 处理。普通无共享模型继续使用原有 `TP
 
 PD 传输量暂按唯一逻辑缓存计算，不包含目标 TP/PP 内部分发；跨 PP 缓存生产者到消费阶段的
 额外传输时间也未建模。滑窗共享生产者在整段 prefill 中可能保留完整临时 KV，当前激活峰值仍为粗估。
-Sparse indexer 缓冲、稀疏读取选择、V4.1 的 CED/CSA2/SWA replay 和分阶段计算量仍保留近似标记。
+Sparse indexer 缓冲与引擎调度仍未模拟；V4.1 采用下文的静态近似。
 
 
 ### DeepSeek V4.1：共享 latent 缓存
@@ -343,6 +343,23 @@ Prefill 选择 FLOPs 同样将受限扫描的历史长度替换成 `min(N/compre
 这里依据[报告中的优化层级索引](https://arxiv.org/html/2609.19969v1#S2.SS3.SSS2)，
 不复现先密集算分再掩码的 Python 参考路径；假定候选 gather 能避免全量扫描，省略块选择/排序与候选缓冲开销。
 TP rank 各自读取本地 index 缓存，索引 query heads 的计算按 TP 划分。
+
+### V4.1 CED Prefill 与流水线阶段
+
+CED 让全部 prompt tokens 经过 20 层 Encoder（8B 激活参数），仅最后 `R=min(N,128)` 个
+经过 20 层 Decoder（另 8B）。Decode 保持完整的 16B 激活参数。
+Prefill 线性工作量为 `2*B*(8e9*N+8e9*R)`，不减少驻留权重或专家权重覆盖率。
+注意力消费层和 index FLOPs 分别使用 N 个 Encoder queries、R 个 Decoder queries，历史缓存仍来自完整 prompt。
+Decoder 滑窗 replay 只访问重放片段；Encoder 索引仍保留二次项 `12288*B*N²`。
+N<=128 时恢复完整深度估算；长 prompt 的线性工作量趋近一半。
+依据[报告中的 bounded replay](https://arxiv.org/html/2609.19969v1#S3.SS2.SSS2)，Decoder SWA 状态为近似重建。
+
+TP reduction 同样区分 N 个 Encoder tokens 和 R 个 Decoder tokens，两段的 collective 固定延迟都保留。
+PP 连续切层可能负载不均：计算时间取 `max(stage FLOPs)/(TP*单卡 FLOPS*MFU)`。
+线性参数在各自阶段内均匀分配，注意力消费层按实际 stage 分配；PP 切开缓存组时，index 计算在组内均摊。
+PP 激活传输保守使用完整 prompt 大小，不模拟流水线气泡、重放调度、额外 indexer collective、前缀命中重建和 DSpark。
+EP 继续采用已有共享 rank 的 MoE 模型（`GPU 数=TP*PP*DP`、`expert TP=TP/EP`）；
+CED 不会按 prefill 激活比例削减驻留专家权重。Decode 权重读取与通信仍按全部 40 层计算。
 
 ## 4. VRAM 容量建模
 

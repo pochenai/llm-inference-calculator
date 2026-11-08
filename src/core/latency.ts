@@ -60,12 +60,29 @@ export function prefillTime(inp: PhaseInput, numGpus: number): PrefillDetail {
   const B = workload.batchSize / layout.dp;
   const nIn = workload.inputLen;
 
-  const flopsMatmul = B * nIn * derived.flopsPerToken;
+  const ced = model.ced;
+  const replay = ced ? Math.min(nIn, ced.replayTokens) : nIn;
+  const encoderFlops = ced ? 2 * ced.encoderActiveParamsB * 1e9 : derived.flopsPerToken;
+  const decoderFlops = derived.flopsPerToken - encoderFlops;
+  const flopsMatmul = B * (nIn * encoderFlops + replay * decoderFlops);
   const flopsAttn = attentionQuadFlops(model, derived.kv, nIn) * B;
   const flops = flopsMatmul + flopsAttn;
 
   const clusterFlops = (numGpus / layout.dp) * peakFlopsOf(gpu, inp.weightQuant) * cal.mfuPrefill;
-  const tComputeMs = (flops / clusterFlops) * 1e3;
+  let tComputeMs = (flops / clusterFlops) * 1e3;
+  if (ced && layout.pp > 1) {
+    // CED makes contiguous encoder/decoder stages unequal during prefill.
+    const stageFlops = Array.from({ length: layout.pp }, (_, stage) => {
+      const start = Math.ceil(stage * model.layers / layout.pp);
+      const end = Math.ceil((stage + 1) * model.layers / layout.pp);
+      const enc = Math.max(0, Math.min(end, ced.encoderLayers) - start);
+      const dec = end - start - enc;
+      return B * (nIn * encoderFlops * enc / ced.encoderLayers +
+        replay * decoderFlops * dec / (model.layers - ced.encoderLayers) +
+        attentionQuadFlops(model, derived.kv, nIn, [start, end]));
+    });
+    tComputeMs = Math.max(...stageFlops) / (clusterFlops / layout.pp) * 1e3;
+  }
   // NOTE: PP pipeline bubble is intentionally NOT modeled (see README assumption);
   // real schedulers minimize it, and a (B+pp-1)/B estimate was too pessimistic.
 
@@ -73,7 +90,10 @@ export function prefillTime(inp: PhaseInput, numGpus: number): PrefillDetail {
   // MoE combines expert-TP partials AND EP contributions with one full TP
   // all-reduce, whose ring bandwidth term already includes all-gather.
   const msgBytes = B * nIn * model.hiddenSize * B_ACT;
-  const reductionMs = model.layers * ringAllreduceMs(msgBytes, layout.tp, comm);
+  const reductionMs = ced
+    ? ced.encoderLayers * ringAllreduceMs(msgBytes, layout.tp, comm) +
+      (model.layers - ced.encoderLayers) * ringAllreduceMs(B * replay * model.hiddenSize * B_ACT, layout.tp, comm)
+    : model.layers * ringAllreduceMs(msgBytes, layout.tp, comm);
   const tTpMs = model.type === 'moe' ? reductionMs : 2 * reductionMs;
   const tEpMs = model.type === 'moe' ? reductionMs : 0;
 

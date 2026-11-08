@@ -9,7 +9,7 @@ function indexScanPositions(positions: number, indexers: number, limited = 0, li
 }
 
 export interface KvGeometry {
-  // Unique-owner bytes for one position before applying sliding-window caps.
+  // Unique-owner bytes per position; static profiles expose only their growing slope.
   bytesPerToken: number;
   // Unique logical cache bytes for one sequence (before placement replication).
   totalBytes: (seqLen: number) => number;
@@ -30,6 +30,13 @@ export interface KvGeometry {
 // Partition layers into KV-shape groups. Ordering does not matter because
 // only aggregate sums enter the model.
 export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
+  const ced = model.ced;
+  if (ced && (!Number.isInteger(ced.encoderLayers) || ced.encoderLayers <= 0 || ced.encoderLayers >= model.layers ||
+      !Number.isInteger(ced.replayTokens) || ced.replayTokens <= 0 ||
+      !Number.isFinite(ced.encoderActiveParamsB) || ced.encoderActiveParamsB <= 0 ||
+      ced.encoderActiveParamsB >= (model.moe?.activeParamsB ?? model.paramsB) || !model.kvApproximation?.selectedTokens)) {
+    throw new CalcError('invalid-model-approximation', 'CED requires valid phase layers/parameters/replay and sparse KV groups');
+  }
   const window = model.slidingWindow ?? 0;
   // tps convention: local_layers + sliding_window === 0 encodes linear attention.
   const linearLayers =
@@ -158,6 +165,7 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
         invalid('KV groups must be ordered, non-overlapping and have valid owner/indexer/consumer counts');
       }
       end = firstLayer + layers;
+      if (ced && firstLayer < ced.encoderLayers && end > ced.encoderLayers) invalid('KV group cannot straddle the CED boundary');
       if (group.compression !== undefined && (!Number.isInteger(group.compression) || group.compression < 1)) {
         invalid('KV sequence compression must be a positive integer');
       }
@@ -179,7 +187,8 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
     const scans = (s: number) => approx.groups.reduce((sum, g) => sum + indexBytes *
       indexScanPositions(s / (g.compression ?? 1), g.indexers, g.limitedIndexers, approx.indexCandidateLimit), 0);
     const check = (s: number) => {
-      if (!Number.isFinite(s) || s < 0) invalid(`Invalid sequence length ${s}`);
+      if (s < 0) throw new CalcError('negative-seqlen', `KV approximation called with negative seqLen=${s}`);
+      if (!Number.isFinite(s)) invalid(`Invalid sequence length ${s}`);
     };
     bytesPerToken = growing;
     totalBytes = (s) => { check(s); return growing * s + windowBytes(s); };
@@ -225,7 +234,10 @@ export function qDimOf(model: ModelSpec): number {
 //   global layers: 4 * N^2 * qDim   (QK^T + AV)
 //   local layers:  4 * N * min(N, window) * qDim
 //   linear / SSM layers contribute 0.
-export function attentionQuadFlops(model: ModelSpec, kv: KvGeometry, seqLen: number): number {
+export function attentionQuadFlops(
+  model: ModelSpec, kv: KvGeometry, seqLen: number,
+  layerRange: readonly [number, number] = [0, model.layers],
+): number {
   const qDim = qDimOf(model);
   if (seqLen < 0) {
     throw new CalcError(
@@ -237,11 +249,23 @@ export function attentionQuadFlops(model: ModelSpec, kv: KvGeometry, seqLen: num
   const n = seqLen;
   const approx = model.kvApproximation;
   if (approx?.selectedTokens !== undefined) {
-    const windowPositions = model.layers * n * Math.min(n, approx.windowSize);
-    const mainPositions = approx.groups.reduce((sum, g) => sum + g.layers * n *
-      Math.min(n / (g.compression ?? 1), approx.selectedTokens!), 0);
-    const indexPositions = approx.groups.reduce((sum, g) => sum + n *
-      indexScanPositions(n / (g.compression ?? 1), g.indexers, g.limitedIndexers, approx.indexCandidateLimit), 0);
+    const overlap = (start: number, end: number) => Math.max(0, Math.min(end, layerRange[1]) - Math.max(start, layerRange[0]));
+    const ced = model.ced;
+    const replay = ced ? Math.min(n, ced.replayTokens) : n;
+    const encoderLayers = ced ? overlap(0, ced.encoderLayers) : overlap(0, model.layers);
+    const decoderLayers = ced ? overlap(ced.encoderLayers, model.layers) : 0;
+    const windowPositions = encoderLayers * n * Math.min(n, approx.windowSize) +
+      decoderLayers * replay * Math.min(replay, approx.windowSize);
+    let mainPositions = 0;
+    let indexPositions = 0;
+    for (const g of approx.groups) {
+      const layers = overlap(g.firstLayer, g.firstLayer + g.layers);
+      const queries = ced && g.firstLayer >= ced.encoderLayers ? replay : n;
+      mainPositions += layers * queries * Math.min(n / (g.compression ?? 1), approx.selectedTokens);
+      // shortcut: index work is uniform within each group when PP cuts that group.
+      indexPositions += layers / g.layers * queries *
+        indexScanPositions(n / (g.compression ?? 1), g.indexers, g.limitedIndexers, approx.indexCandidateLimit);
+    }
     return 4 * qDim * (windowPositions + mainPositions) +
       2 * (approx.indexHeads ?? 0) * approx.indexDim * indexPositions;
   }

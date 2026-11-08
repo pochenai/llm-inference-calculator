@@ -37,6 +37,11 @@ export interface ModelSpec {
   headDim: number;
   qHeads?: number; // query heads; falls back to hiddenSize / headDim when absent
   moe?: MoeSpec;
+  ced?: {
+    encoderLayers: number;
+    encoderActiveParamsB: number;
+    replayTokens: number; // decoder tail replay during prefill; decode still runs all layers
+  };
   // --- KV-cache shape variants (all optional; absent = standard GQA/MHA) ---
   mlaRatio?: number; // MLA compression factor applied to KV (e.g. DeepSeek V3 ~0.0176)
   linearAttentionLayers?: number; // layers contributing zero standard KV cache
