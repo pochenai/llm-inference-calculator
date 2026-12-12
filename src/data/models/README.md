@@ -1,14 +1,15 @@
 # Recent open-weight model catalog refresh
 
-Verified on 2026-11-08. Scope: model releases after April 2026 (May onward),
+Verified on 2026-12-12. Scope: model releases after April 2026 (May onward),
 including corrections to already-present recent entries. No precision-only duplicates.
 The later [Qianwen market audit](./qianwen-market.md) additionally covers public
 checkpoints listed by that market regardless of release date.
 
 Config shapes come from official publisher repositories; parameter totals and active
 counts use their model cards. Repository creation dates below establish repository
-availability, not exact public release dates. Config snapshots for offline regression
-are in `tests/fixtures/recent-model-configs.json` at the same revisions.
+availability, not exact public release dates. The May-November 8 entries have config
+snapshots for offline regression in `tests/fixtures/recent-model-configs.json`; the
+December refresh entries are pinned to their official repositories below.
 
 | Calculator ID | Official source (pinned revision) | Repository created |
 |---|---|---|
@@ -73,12 +74,18 @@ are in `tests/fixtures/recent-model-configs.json` at the same revisions.
 | `nemotron_3_5_super_vl` | [nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16/tree/fb0ee0bc6b3f70342afd8d84cb80dbadbaa8a1fe) | 2026-10-12 |
 | `command_a_plus` | [CohereLabs/command-a-plus-05-2026-bf16](https://huggingface.co/CohereLabs/command-a-plus-05-2026-bf16/tree/5fb6fde5fd12ff89356aae552e11883bc49f069b) | 2026-05-11 |
 | `solar_open2` | [upstage/Solar-Open2-250B](https://huggingface.co/upstage/Solar-Open2-250B/tree/9190fbe63a2ad8e17fc766ccceb36de7c66f004b) | 2026-07-22 |
+| `qwen4_35b_a3b` | [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/c93e56b88723044caa5fb44d752795e41f7a0cc8) | 2026-12-03 |
+| `minicpm5_15b_a2_5b` | [openbmb/MiniCPM5-15B-A2.5B](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B/tree/7fb38b9e63b56bf2bf9558a961bccca65fc2d2b6) | 2026-11-18 |
+| `longcat2_5` | [meituan-longcat/LongCat-2.5](https://huggingface.co/meituan-longcat/LongCat-2.5/tree/60032d966e6369b822f0e61d2eff01368d38b111) | 2026-11-04 (repository); config present by 2026-11-10 |
+| `amazon_ergo` | [Amazon-FMR/Ergo](https://huggingface.co/Amazon-FMR/Ergo/tree/6c3135eb42c8ef2ae46eb693e1a503f57432ff26) | 2026-11-23 (repository); released 2026-12-01 |
 
 ## Modeling boundaries
 
 - Multimodal entries estimate text inference. Vision/audio encoder work and media tokens are not modeled. Step-3.7 uses its 196B language backbone, excluding the 1.8B vision encoder.
 - Parameter totals generally use nominal/rounded model-card values. Pure BF16 text checkpoints for MiniCPM5, Granite 4.2 and Nanbeige use their published safetensors parameter counts (including embeddings). Packed low-bit element counts are not parameter counts. In particular MiniMax-M3.1-Flash has approximately 428B parameters despite its mixed FP4/FP8 checkpoint reporting about 220B stored elements. GLM-5.2/5.3 use the approximately 753B stored checkpoint total (including auxiliary/MTP weights); active inference uses the published 40B estimate.
 - Qwen3.8-Flash-Next uses 125B transformer + 51B N-gram weights and 6B active transformer parameters. Its separate 4B MTP module is excluded. Existing N-gram modeling charges all N-gram weights to VRAM and dense decode reads; it does not implement sparse lookup locality or offload.
+- Qwen4-35B-A3B follows the same N-gram accounting convention: 35B transformer, 20B N-gram weights and 3B active transformer parameters; the separate 2B MTP module is excluded. Sparse-attention indexer work is not modeled. LongCat-2.5 uses its published 1.6T total and 48B active counts with an MLA cache approximation; vision work and sparse-indexer costs are omitted.
+- Amazon Ergo uses its published 1.1T total and 55B active counts. Its 48 local-attention layers (512-token window) are modeled; the one dense first layer and other implementation-specific details are approximated.
 - MLA cache uses `(kv_lora_rank + qk_rope_head_dim) * kvBytes` per growing-KV layer. This is encoded through `mlaRatio = (rank + rope) / (2 * kvHeads * headDim)`. Query FLOPs use the actual query-head count and QK head dimension.
 - Kimi K3/K3.1 and GLM-5.3-Flash combine linear attention with MLA/DSA. Linear layers contribute no growing KV in the current core; recurrent/convolution state and DSA indexer buffers are omitted. Linear-layer compute remains approximated by active-parameter FLOPs.
 - DeepSeek V4.x entries other than V4.1 use an uncompressed latent-cache approximation: `kvHeads=1, headDim=512, mlaRatio=0.5625` represents 576 cached elements per layer/token. CSA compression, sliding-plus-compressed multi-branch caches, indexers and cross-layer sharing are not represented. These entries are visibly labeled `KV approx.`; this is not a measured memory bound.

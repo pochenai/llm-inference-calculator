@@ -70,6 +70,7 @@ describe('verified model catalog', () => {
   it('keeps mainstream recent families discoverable in the exported catalog', () => {
     for (const id of ['deepseek_v4_1_flash', 'qwen38_flash_next', 'kimi_k3_1_pro', 'glm5_3_flash',
       'minimax_m3_1_flash', 'mistral_large_4', 'step_5_preview', 'mimo_v2_6_flash_rl',
+      'qwen4_35b_a3b', 'minicpm5_15b_a2_5b', 'longcat2_5', 'amazon_ergo',
       'nemotron_3_5_super_vl', 'nemotron_3_5_bolt', 'gemma4_12b', 'lfm3_1_7b',
       'minicpm5_2b', 'ling3_1_flash', 'granite4_2_30b', 'hy3', 'ernie5_5_flash',
       'longcat2', 'beam_1_501b', 'nex_n2_5_mini', 'nanbeige4_3_33b', 'k_exaone2_750b',

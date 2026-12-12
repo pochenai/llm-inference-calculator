@@ -74,6 +74,7 @@ npm run dev  # → http://localhost:5173
 
 ## 更新记录
 
+- **2026-12-12**：新增 Qwen4-35B-A3B、MiniCPM5-15B-A2.5B、LongCat-2.5（架构估算）和 Amazon Ergo-1.0 支持。GLM-5.4 与 MiniMax M4 权重目前尚未公开。
 - **2026-11-08**：新增或改进 DeepSeek V4.1 Flash、Qwen 3.8、Kimi K3.1、GLM-5.3-Flash、Mistral Large 4 等模型支持。
 - **2026-08-29**：支持 Qwen3.8-Flash-Next、Qwen 3.8、Kimi K3、GLM-5.3-Flash、Hy4 Preview 等模型。
 - **2026-08-23**：扩充模型库，加入 DeepSeek V4、Qwen 3.5、Kimi K2.6、GLM-5.2 等模型。
