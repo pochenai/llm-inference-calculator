@@ -2,6 +2,7 @@
 import type { ModelSpec } from '../../core/types';
 
 export const MODELS_32B: Record<string, ModelSpec> = {
+  inkling2_mini: { "id": "inkling2_mini", "name": "Inkling 2 Mini (looped; approx.)", "type": "moe", "paramsB": 26.4, "layers": 48, "hiddenSize": 2304, "kvHeads": 8, "headDim": 128, "qHeads": 24, "maxCtx": 1048576, "moe": { "experts": 128, "expertsPerToken": 8, "activeParamsB": 5.4, "execution": "shared_routed" }, "localLayers": 40, "slidingWindow": 1024, "hf": "https://huggingface.co/thinkingmachines/Inkling-2-Mini" },
   qwen3_coder_30b_a3b: {"id": "qwen3_coder_30b_a3b", "name": "Qwen3-Coder-30B-A3B-Instruct", "type": "moe", "paramsB": 30.5, "layers": 48, "hiddenSize": 2048, "kvHeads": 4, "headDim": 128, "qHeads": 32, "maxCtx": 262144, "moe": {"experts": 128, "expertsPerToken": 8, "activeParamsB": 3.3, "execution": "shared_routed"}, "hf": "https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct"},
   granite4_2_30b: {"id": "granite4_2_30b", "name": "granite-4.2-30b", "type": "dense", "paramsB": 29.276770304, "layers": 64, "hiddenSize": 4096, "kvHeads": 8, "headDim": 128, "qHeads": 32, "maxCtx": 131072, "hf": "https://huggingface.co/ibm-granite/granite-4.2-30b"},
   qwen38_27b: {"id": "qwen38_27b", "name": "Qwen3.8-27B", "type": "dense", "paramsB": 27, "layers": 64, "hiddenSize": 5120, "kvHeads": 4, "headDim": 256, "qHeads": 24, "maxCtx": 262144, "linearAttentionLayers": 48, "hf": "https://huggingface.co/Qwen/Qwen3.8-27B"},
