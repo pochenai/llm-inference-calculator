@@ -74,6 +74,7 @@ npm run dev  # → http://localhost:5173
 
 ## 更新记录
 
+- **2026-12-16**：新增 DeepSeek V4.1 Flash 1214，沿用 V4.1 架构和 KV 近似模型。
 - **2026-12-13**：补齐 Thinking Machines 开放权重目录，包括 Inkling、Inkling-Small、Inkling 2 Small、Inkling 2 Mini、Mini Base 和可变循环研究模型；循环结构按固定循环次数近似估算。
 - **2026-12-12**：新增 Qwen4-35B-A3B、MiniCPM5-15B-A2.5B、LongCat-2.5（架构估算）和 Amazon Ergo-1.0 支持。GLM-5.4 与 MiniMax M4 权重目前尚未公开。
 - **2026-11-08**：新增或改进 DeepSeek V4.1 Flash、Qwen 3.8、Kimi K3.1、GLM-5.3-Flash、Mistral Large 4 等模型支持。

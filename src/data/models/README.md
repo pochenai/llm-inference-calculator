@@ -1,6 +1,6 @@
 # Recent open-weight model catalog refresh
 
-Verified on 2026-12-13. Scope: model releases after April 2026 (May onward),
+Verified on 2026-12-16. Scope: model releases after April 2026 (May onward),
 including corrections to already-present recent entries. No precision-only duplicates.
 The later [Qianwen market audit](./qianwen-market.md) additionally covers public
 checkpoints listed by that market regardless of release date.
@@ -15,6 +15,7 @@ later additions are pinned to their official repositories below.
 |---|---|---|
 | `deepseek_v4_1_flash` | [deepseek-ai/DeepSeek-V4.1-Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/tree/314113f8a7dadb388215396ba5fbee2c610a04d6) | 2026-09-10 |
 | `deepseek_v4_1_flash_1017` | [deepseek-ai/DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/tree/1bae0e1088993b9b82de08f59de5be5a34e42170) | 2026-10-17 |
+| `deepseek_v4_1_flash_1214` | [deepseek-ai/DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/tree/1589ebaad349c28fa53ee02584ff0b48c1728522) | 2026-12-12 (repository); released 2026-12-14 |
 | `deepseek_v4_flash_0731` | [deepseek-ai/DeepSeek-V4-Flash-0731](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731/tree/7872f01b1d1fe23eabc4c98b48bffcef5a386062) | 2026-07-31 |
 | `deepseek_v4_pro_0813` | [deepseek-ai/DeepSeek-V4-Pro-0813](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/tree/72e1d3230f6c080a530b0a1d46f8eb4602340597) | 2026-08-13 |
 | `qwen38_max` | [Qwen/Qwen3.8-2.4T-A95B](https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B/tree/4f885e51d6bbfee5866446d56d3f96f336c39723) | 2026-08-08 |
@@ -97,7 +98,7 @@ later additions are pinned to their official repositories below.
 - MLA cache uses `(kv_lora_rank + qk_rope_head_dim) * kvBytes` per growing-KV layer. This is encoded through `mlaRatio = (rank + rope) / (2 * kvHeads * headDim)`. Query FLOPs use the actual query-head count and QK head dimension.
 - Kimi K3/K3.1 and GLM-5.3-Flash combine linear attention with MLA/DSA. Linear layers contribute no growing KV in the current core; recurrent/convolution state and DSA indexer buffers are omitted. Linear-layer compute remains approximated by active-parameter FLOPs.
 - DeepSeek V4.x entries other than V4.1 use an uncompressed latent-cache approximation: `kvHeads=1, headDim=512, mlaRatio=0.5625` represents 576 cached elements per layer/token. CSA compression, sliding-plus-compressed multi-branch caches, indexers and cross-layer sharing are not represented. These entries are visibly labeled `KV approx.`; this is not a measured memory bound.
-- DeepSeek V4.1 uses 552B backbone + 196B Engram weights. Decode uses 16B active parameters; CED prefill uses 8B over the full prompt plus 8B over its last 128 tokens. V4.1 now counts four unique global cache owners separately from 38 consumers and eight index evaluations, plus native FP8 window state. TP replicates these latent caches; EP does not shard them. PP retains conservative global-bank copies. Native FP4 growing KV is 890 bytes/token plus windows; sparse reads and hierarchical index work are separate. CED phase work and PP imbalance are estimated with static coefficients. The full Engram table stays resident, but decode charges only 12288 lookup parameters/token. Host offload and DSpark are not modeled. The 1017 variant uses the same architecture assumption.
+- DeepSeek V4.1 uses 552B backbone + 196B Engram weights. Decode uses 16B active parameters; CED prefill uses 8B over the full prompt plus 8B over its last 128 tokens. V4.1 now counts four unique global cache owners separately from 38 consumers and eight index evaluations, plus native FP8 window state. TP replicates these latent caches; EP does not shard them. PP retains conservative global-bank copies. Native FP4 growing KV is 890 bytes/token plus windows; sparse reads and hierarchical index work are separate. CED phase work and PP imbalance are estimated with static coefficients. The full Engram table stays resident, but decode charges only 12288 lookup parameters/token. Host offload and DSpark are not modeled. The 1017 and 1214 variants use the same architecture assumption.
 - Mistral Large 4 is labeled `KV approx.` because sparse-attention selection/indexer compute remains approximate; cross-layer KV ownership is now modeled. MiniMax M3/M3.1 similarly retain full GQA cache and dense attention FLOPs rather than modeling sparse block selection.
 - Sliding/linear layer counts include only the main transformer layers. For Step models, configuration arrays also contain MTP layers; those extra entries are excluded. MiMo hybrid patterns use `1` for sliding attention.
 

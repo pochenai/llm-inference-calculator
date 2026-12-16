@@ -68,7 +68,7 @@ describe('verified model catalog', () => {
   });
 
   it('keeps mainstream recent families discoverable in the exported catalog', () => {
-    for (const id of ['deepseek_v4_1_flash', 'qwen38_flash_next', 'kimi_k3_1_pro', 'glm5_3_flash',
+    for (const id of ['deepseek_v4_1_flash', 'deepseek_v4_1_flash_1214', 'qwen38_flash_next', 'kimi_k3_1_pro', 'glm5_3_flash',
       'minimax_m3_1_flash', 'mistral_large_4', 'step_5_preview', 'mimo_v2_6_flash_rl',
       'qwen4_35b_a3b', 'minicpm5_15b_a2_5b', 'longcat2_5', 'amazon_ergo',
       'inkling', 'inkling_small', 'inkling2_small', 'inkling2_mini',

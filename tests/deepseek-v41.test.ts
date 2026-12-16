@@ -13,7 +13,8 @@ import { peakFlopsOf, resolveInterconnect } from '../src/core/hardware';
 
 const sources = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v41-configs.json', import.meta.url), 'utf8')) as Record<string, {
   revision: string;
-  config: { num_hidden_layers: number; head_dim: number; index_head_dim: number; sliding_window: number; index_topk: number; index_n_heads: number;
+  config: { num_hidden_layers: number; hidden_size: number; num_attention_heads: number; num_key_value_heads?: number; max_position_embeddings?: number;
+    n_routed_experts?: number; num_experts_per_tok?: number; head_dim: number; index_head_dim: number; sliding_window: number; index_topk: number; index_n_heads: number;
     engram_layer_ids: number[]; engram_max_ngram_size: number; engram_n_heads: number; engram_head_dim: number;
     candidate_source_layer: number; candidate_topk_blocks: number; candidate_block_size: number;
     kv_source_layer_ids: number[]; index_source_layer_ids: number[]; compress_ratios: number[] };
@@ -49,7 +50,26 @@ describe('DeepSeek V4.1 static model', () => {
       expect(g.limitedIndexers ?? 0).toBe(c.index_source_layer_ids.filter(layer => within(layer) && layer > c.candidate_source_layer).length);
       expect(c.compress_ratios.slice(g.firstLayer, g.firstLayer + g.layers).every(r => r > 0)).toBe(true);
     }
-    expect(model('deepseek_v4_1_flash_1017').kvApproximation).toEqual(m().kvApproximation);
+    for (const id of ['deepseek_v4_1_flash_1017', 'deepseek_v4_1_flash_1214']) {
+      expect(model(id).kvApproximation).toEqual(m().kvApproximation);
+      expect(model(id).ngramParamsB).toBe(m().ngramParamsB);
+    }
+  });
+
+  it('maps the 1214 checkpoint to the matching public architecture', () => {
+    const c = sources['deepseek-ai/DeepSeek-V4.1-Flash-1214']!.config;
+    const latest = model('deepseek_v4_1_flash_1214');
+    expect(latest.hf).toBe('https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214');
+    expect(latest.layers).toBe(c.num_hidden_layers);
+    expect(latest.hiddenSize).toBe(c.hidden_size);
+    expect(latest.qHeads).toBe(c.num_attention_heads);
+    expect(latest.kvHeads).toBe(c.num_key_value_heads);
+    expect(latest.headDim).toBe(c.head_dim);
+    expect(latest.maxCtx).toBe(c.max_position_embeddings);
+    expect(latest.moe!.experts).toBe(c.n_routed_experts);
+    expect(latest.moe!.expertsPerToken).toBe(c.num_experts_per_tok);
+    expect(latest.paramsB).toBe(552);
+    expect(latest.moe!.activeParamsB).toBe(16);
   });
 
   it('deduplicates capacity without deduplicating consumer reads', () => {

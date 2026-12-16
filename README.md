@@ -74,6 +74,7 @@ Open your browser, select a model (e.g. Llama 3.1 70B), GPUs (e.g. 4×H100), qua
 
 ## Updates
 
+- **2026-12-16**: Add DeepSeek V4.1 Flash 1214 with the existing V4.1 architecture and KV approximation.
 - **2026-12-13**: Complete the Thinking Machines open-weight catalog with Inkling, Inkling-Small, Inkling 2 Small, Inkling 2 Mini, Mini Base, and the variable-loop research model. Looped variants use fixed-pass approximations.
 - **2026-12-12**: Add support for Qwen4-35B-A3B, MiniCPM5-15B-A2.5B, LongCat-2.5 (estimated architecture), and Amazon Ergo-1.0. GLM-5.4 and MiniMax M4 weights are not publicly available yet.
 - **2026-11-08**: Add or improve support for DeepSeek V4.1 Flash, Qwen 3.8, Kimi K3.1, GLM-5.3-Flash, Mistral Large 4, etc.
