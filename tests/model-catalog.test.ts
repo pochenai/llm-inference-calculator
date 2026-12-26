@@ -68,18 +68,70 @@ describe('verified model catalog', () => {
   });
 
   it('keeps mainstream recent families discoverable in the exported catalog', () => {
-    for (const id of ['deepseek_v4_1_flash', 'deepseek_v4_1_flash_1214', 'qwen38_flash_next', 'kimi_k3_1_pro', 'glm5_3_flash',
-      'minimax_m3_1_flash', 'mistral_large_4', 'step_5_preview', 'mimo_v2_6_flash_rl',
+    for (const id of ['deepseek_v4_1_flash', 'deepseek_v4_1_flash_1214', 'qwen38_flash_next', 'kimi_k3_1_pro', 'glm5_3_flash', 'glm5_4',
+      'minimax_m3_1_flash', 'mistral_large_4', 'mistral_5_nano', 'mistral_5_flash', 'step_5_preview', 'mimo_v2_6_flash_rl',
       'qwen4_35b_a3b', 'minicpm5_15b_a2_5b', 'longcat2_5', 'amazon_ergo',
       'inkling', 'inkling_small', 'inkling2_small', 'inkling2_mini',
       'inkling2_mini_base', 'tml_d24_varloop_research',
-      'nemotron_3_5_super_vl', 'nemotron_3_5_bolt', 'gemma4_12b', 'lfm3_1_7b',
-      'minicpm5_2b', 'ling3_1_flash', 'granite4_2_30b', 'hy3', 'ernie5_5_flash',
-      'longcat2', 'beam_1_501b', 'nex_n2_5_mini', 'nanbeige4_3_33b', 'k_exaone2_750b',
+      'nemotron_3_5_super_vl', 'nemotron_3_5_bolt', 'nemotron_cascade_3_30b', 'nemotron_dory_2_4b',
+      'muse_glimmer_1_5_30b', 'hydra_1_flash', 'gemma4_12b', 'lfm3_1_7b',
+      'minicpm5_2b', 'ling3_1_flash', 'ling3_3_flash', 'granite4_2_30b', 'hy3', 'hy4', 'hy4_flash', 'hy4_1_flash',
+      'ernie5_5_flash', 'longcat2', 'beam_1_501b', 'nex_n2_5_mini', 'nanbeige4_3_33b', 'k_exaone2_750b',
       'command_a_plus', 'solar_open2']) {
       expect(ALL_MODELS[id], id).toBeDefined();
       expect(MODEL_SIZE_TIER.has(id), id).toBe(true);
     }
+  });
+
+  it('evaluates December 2026 additions with expected tier, KV, and Engram accounting', () => {
+    const dec2026Ids = [
+      'glm5_4', 'hy4', 'hy4_flash', 'hy4_1_flash', 'mistral_5_nano', 'mistral_5_flash',
+      'muse_glimmer_1_5_30b', 'nemotron_cascade_3_30b', 'nemotron_dory_2_4b',
+      'ling3_3_flash', 'hydra_1_flash',
+    ];
+    for (const id of dec2026Ids) {
+      const m = model(id);
+      const expectedTier = m.paramsB <= 6 ? '6B' : m.paramsB <= 24 ? '24B' : m.paramsB <= 32 ? '32B' : m.paramsB <= 128 ? '128B' : m.paramsB <= 500 ? '500B' : '5000B';
+      expect(MODEL_SIZE_TIER.get(id), id).toBe(expectedTier);
+      expect(evaluate({
+        model: m, gpu: gpu('h100_sxm'), gpusPerNode: 8, interNodeBwGbps: 50,
+        workload: { batchSize: 1, inputLen: 1024, outputLen: 128 },
+        weightQuant: 'bf16', kvQuant: 'bf16', flashAttention: true, headroom: 0.1,
+        layout: { tp: 8, ep: 1, pp: 1, dp: 1 },
+      }).ok, id).toBe(true);
+    }
+
+    // GLM-5.4: 78 physical layers (26 + 28x2 + 24 = 106 executed), cross-loop MLA KV reuse + 28x128 local SWA
+    const glm54 = deriveConstants(model('glm5_4'), 'bf16', 'bf16');
+    expect(glm54.effectiveLayers).toBe(106);
+    expect(glm54.kv.totalBytes(1024)).toBe(78 * 576 * 2 * 1024 + 28 * 576 * 2 * 128);
+    expect(glm54.kv.readBytes(1024)).toBe(106 * 576 * 2 * 1024 + 28 * 576 * 2 * 128);
+    expect(glm54.wBytesTotal).toBe(754e9 * 2);
+
+    // Hy4.1-flash: 156B backbone + 64B resident Engram with 6144-element row lookups, 12 global + 30 SWA-512 MLA layers
+    const hy41 = deriveConstants(model('hy4_1_flash'), 'bf16', 'bf16');
+    expect(hy41.wBytesTotal).toBe(220e9 * 2);
+    expect(hy41.kv.globalLayers).toBe(12);
+    expect(hy41.kv.localLayers).toBe(30);
+    expect(hy41.kv.totalBytes(1024)).toBe((12 * 1024 + 30 * 512) * 576 * 2);
+    expect(model('hy4_1_flash').ngramLookupParamsPerToken).toBe(6144);
+
+    // Mistral 5 Nano & Flash: 8 / 12 sparse MQA global layers (1 kvHead, headDim 256)
+    const m5Nano = deriveConstants(model('mistral_5_nano'), 'bf16', 'bf16');
+    expect(m5Nano.kv.globalLayers).toBe(8);
+    expect(m5Nano.kv.bytesPerToken).toBe(8 * 2 * 256 * 2);
+    const m5Flash = deriveConstants(model('mistral_5_flash'), 'bf16', 'bf16');
+    expect(m5Flash.kv.globalLayers).toBe(12);
+    expect(m5Flash.kv.bytesPerToken).toBe(12 * 2 * 256 * 2);
+
+    // Muse Glimmer 1.5 30B: 13 full + 39 SWA-2048 layers
+    const muse = deriveConstants(model('muse_glimmer_1_5_30b'), 'bf16', 'bf16');
+    expect(muse.kv.globalLayers).toBe(13);
+    expect(muse.kv.localLayers).toBe(39);
+
+    // Nemotron Cascade-3 & Dory 2.0 4B: 6 global attention layers each
+    expect(deriveConstants(model('nemotron_cascade_3_30b'), 'bf16', 'bf16').kv.globalLayers).toBe(6);
+    expect(deriveConstants(model('nemotron_dory_2_4b'), 'bf16', 'bf16').kv.globalLayers).toBe(6);
   });
 
   it('uses nominal parameter counts rather than packed checkpoint sizes', () => {

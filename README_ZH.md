@@ -25,7 +25,7 @@
 
 **开箱即用的硬件与模型库：**
 
-- **414 个模型**：覆盖 Dense 与 MoE 架构，从 SmolLM 135M 到 Kimi K3.1 Pro 2.8T，按参数量分 6 个 tier
+- **436 个模型**：覆盖 Dense 与 MoE 架构，从 SmolLM 135M 到 Kimi K3.1 Pro 2.8T，按参数量分 6 个 tier
 - **110+ NVIDIA GPU**：Datacenter（H100/H200/B200/GB200）、DGX、GTX 9/10/16、RTX 20/30/40/50、Pro 全系列
 - **5 种 KV Cache 形态**：标准 MHA/GQA、MLA（DeepSeek V3）、线性注意力（Qwen3-Next）、SSM/Mamba（Jamba）、滑动窗口（Gemma 3）
 - **互连预设**：NVLink 3/4/5、PCIe、InfiniBand NDR/X800、Spectrum-X 以太网
@@ -74,6 +74,7 @@ npm run dev  # → http://localhost:5173
 
 ## 更新记录
 
+- **2026-12-26**：核心引擎新增原生 Loop Transformer 建模（`ModelSpec.loop`，解耦物理显存权重与多轮循环算力、Decode 权重 HBM 重读、TP/EP 通信、跨轮 KV 复用及局部滑窗）；新增 GLM-5.4、腾讯混元 Hy4 / Hy4-flash / Hy4.1-flash（支持 Engram 查表带宽建模）、Mistral 5 Nano / Flash Preview、Meta Muse Glimmer 1.5 30B、NVIDIA Nemotron-Labs Cascade-3 30B-A3B 与 Dory 2.0 4B、inclusionAI Ling-3.3-flash（1M 上下文）及 Perplexity Hydra 1 Flash。MiniMax M4 权重仍未公开。
 - **2026-12-16**：新增 DeepSeek V4.1 Flash 1214，沿用 V4.1 架构和 KV 近似模型。
 - **2026-12-13**：补齐 Thinking Machines 开放权重目录，包括 Inkling、Inkling-Small、Inkling 2 Small、Inkling 2 Mini、Mini Base 和可变循环研究模型；循环结构按固定循环次数近似估算。
 - **2026-12-12**：新增 Qwen4-35B-A3B、MiniCPM5-15B-A2.5B、LongCat-2.5（架构估算）和 Amazon Ergo-1.0 支持。GLM-5.4 与 MiniMax M4 权重目前尚未公开。
@@ -165,7 +166,7 @@ src/
     metrics.ts       # evaluate(): 唯一公开入口，返回 Result<EvaluationResult>
     solver.ts        # solveParallelLayout(): 自动求解 TP/PP
   data/
-    models/          # 414 个模型（6B/24B/32B/128B/500B/5000B 分桶）
+    models/          # 436 个模型（6B/24B/32B/128B/500B/5000B 分桶）
     gpus/nvidia/     # 110+ GPU（10 个世代）
     network/         # 节点内 / 节点间互连预设
   ui/                # Vite + React 18 + Recharts

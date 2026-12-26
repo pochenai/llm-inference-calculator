@@ -293,6 +293,20 @@ retain full temporary KV during whole-prompt prefill; activation peaks remain ap
 Sparse indexer buffers and engine scheduling remain omitted. V4.1 uses the static approximations below.
 
 
+### Loop Transformer Modeling (`ModelSpec.loop`)
+
+Looped / recurrent-depth architectures (such as GLM-5.4 and NVIDIA Nemotron-Labs Dory 2.0) execute a subset of physical layers multiple times per token without duplicating weights in VRAM. `ModelSpec.loop` separates physical residency from multi-pass execution:
+
+```
+effectiveLayers      = layers + (cycles - 1) * loopLayers
+weightReadMultiplier = 1 + (cycles - 1) * loopWeightFraction   # defaults to loopLayers / layers
+```
+
+- **VRAM weights**: retain only physical `paramsB` (`wBytesTotal`), unaffected by `cycles`. MoE `nonExpertParamsB` is solved from physical 1-pass `paramsB` and `activeParamsB`, avoiding distortion across batch sizes.
+- **Prefill FLOPs & Decode HBM weight reads**: transformer linear FLOPs (`flopsPerToken`) and decode transformer weight reads (both dense and MoE `nonExpert + coverage(B) * expert`) scale by `weightReadMultiplier`, reflecting that repeated block weights exceed GPU L2 cache and must be re-read from HBM on each loop pass.
+- **Communication**: TP/EP all-reduce calls scale with `effectiveLayers` in both prefill and decode.
+- **KV cache**: when `reuseKv=true` (GLM-5.4 cross-loop reuse; Dory 2.0 Last-Loop KV Caching), stored growing KV capacity stays at the 1-pass physical layer count (plus optional `loopSwaWindow` local windows on repeated passes, e.g. 128 tokens for GLM-5.4), while decode KV reads and prefill attention quadratic FLOPs count all executed passes. When `reuseKv=false`, each pass allocates independent KV capacity.
+
 ### DeepSeek V4.1: Shared Latent Banks
 
 V4.1/1017 use `kvApproximation` in `src/data/models/approximations.ts`.

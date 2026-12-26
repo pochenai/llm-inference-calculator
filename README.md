@@ -21,11 +21,11 @@
 
 ---
 
-## Features
+## 🎉 Features
 
 **Ready-to-use hardware and model libraries:**
 
-- **414 models**: Dense and MoE architectures, from SmolLM 135M to Kimi K3.1 Pro 2.8T, organized in 6 parameter tiers
+- **436 models**: Dense and MoE architectures, from SmolLM 135M to Kimi K3.1 Pro 2.8T, organized in 6 parameter tiers
 - **110+ NVIDIA GPUs**: Datacenter (H100/H200/B200/GB200), DGX, GTX 9/10/16, RTX 20/30/40/50, and full Pro lineup
 - **5 KV cache variants**: Standard MHA/GQA, MLA (DeepSeek V3), Linear Attention (Qwen3-Next), SSM/Mamba (Jamba), Sliding Window (Gemma 3)
 - **Interconnect presets**: NVLink 3/4/5, PCIe, InfiniBand NDR/X800, Spectrum-X Ethernet
@@ -72,8 +72,9 @@ Open your browser, select a model (e.g. Llama 3.1 70B), GPUs (e.g. 4×H100), qua
 
 ---
 
-## Updates
+## 🔄 Updates
 
+- **2026-12-26**: Add native Loop Transformer modeling (`ModelSpec.loop`: separating physical VRAM weights from multi-pass FLOPs, decode HBM weight re-reads, TP/EP communication, cross-loop KV reuse, and pass-2 local windows); add GLM-5.4, Tencent Hy4 / Hy4-flash / Hy4.1-flash (with Engram lookup modeling), Mistral 5 Nano / Flash Preview, Meta Muse Glimmer 1.5 30B, NVIDIA Nemotron-Labs Cascade-3 30B-A3B & Dory 2.0 4B, inclusionAI Ling-3.3-flash (1M ctx), and Perplexity Hydra 1 Flash. MiniMax M4 weights are still not publicly released.
 - **2026-12-16**: Add DeepSeek V4.1 Flash 1214 with the existing V4.1 architecture and KV approximation.
 - **2026-12-13**: Complete the Thinking Machines open-weight catalog with Inkling, Inkling-Small, Inkling 2 Small, Inkling 2 Mini, Mini Base, and the variable-loop research model. Looped variants use fixed-pass approximations.
 - **2026-12-12**: Add support for Qwen4-35B-A3B, MiniCPM5-15B-A2.5B, LongCat-2.5 (estimated architecture), and Amazon Ergo-1.0. GLM-5.4 and MiniMax M4 weights are not publicly available yet.
@@ -165,7 +166,7 @@ src/
     metrics.ts       # evaluate(): single public entry, returns Result<EvaluationResult>
     solver.ts        # solveParallelLayout(): auto-solve TP/PP
   data/
-    models/          # 414 models (6B/24B/32B/128B/500B/5000B tiers)
+    models/          # 436 models (6B/24B/32B/128B/500B/5000B tiers)
     gpus/nvidia/     # 110+ GPUs (10 generations)
     network/         # Intra-node / inter-node interconnect presets
   ui/                # Vite + React 18 + Recharts

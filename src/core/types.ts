@@ -26,6 +26,25 @@ export interface MoeSpec {
   execution: MoeExecution;
 }
 
+export interface LoopSpec {
+  loopLayers: number; // physical layers in the repeated block
+  cycles: number; // total passes through the repeated block (>= 2)
+  // Fraction of physical transformer weights/active params inside the looped
+  // block. Defaults to loopLayers / layers (uniform per-layer weight share).
+  loopWeightFraction?: number;
+  // Attention-layer counts inside the looped block when the model mixes
+  // attention and linear/SSM/MLP layers. Defaults to uniform share.
+  loopGlobalLayers?: number;
+  loopLocalLayers?: number;
+  // When true, repeated passes reuse / overwrite the first pass's growing KV
+  // cache (e.g. GLM-5.4 cross-loop KV reuse, Dory 2.0 Last-Loop KV Caching).
+  // When false (default), each pass allocates independent KV cache slots.
+  reuseKv?: boolean;
+  // Extra local sliding-window cache (tokens) stored per looped global layer
+  // on each additional pass (e.g. GLM-5.4 loop_swa_window = 128).
+  loopSwaWindow?: number;
+}
+
 export interface ModelSpec {
   id: string;
   name: string;
@@ -37,6 +56,7 @@ export interface ModelSpec {
   headDim: number;
   qHeads?: number; // query heads; falls back to hiddenSize / headDim when absent
   moe?: MoeSpec;
+  loop?: LoopSpec;
   ced?: {
     encoderLayers: number;
     encoderActiveParamsB: number;

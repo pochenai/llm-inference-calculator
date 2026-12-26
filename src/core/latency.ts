@@ -93,7 +93,7 @@ export function prefillTime(inp: PhaseInput, numGpus: number): PrefillDetail {
   const reductionMs = ced
     ? ced.encoderLayers * ringAllreduceMs(msgBytes, layout.tp, comm) +
       (model.layers - ced.encoderLayers) * ringAllreduceMs(B * replay * model.hiddenSize * B_ACT, layout.tp, comm)
-    : model.layers * ringAllreduceMs(msgBytes, layout.tp, comm);
+    : derived.effectiveLayers * ringAllreduceMs(msgBytes, layout.tp, comm);
   const tTpMs = model.type === 'moe' ? reductionMs : 2 * reductionMs;
   const tEpMs = model.type === 'moe' ? reductionMs : 0;
 
@@ -154,23 +154,25 @@ export function decodeStepTime(inp: PhaseInput, sHistoryOverride?: number): Deco
   const sHistory = sHistoryOverride ?? workload.inputLen + (workload.outputLen + 1) / 2;
   const sf = shardFactors(layout);
 
+  const bytesPerParam = BYTES_PER_PARAM[inp.weightQuant];
+  const ngramBytes = (model.ngramParamsB ?? 0) * 1e9 * bytesPerParam;
+  const transformerNonExpertBytes = derived.wNonexpertBytes - ngramBytes;
+
   let coverage = 1;
-  let weightsReadBytes: number;
+  let transformerWeightsReadBytes: number;
   if (model.type === 'moe' && model.moe) {
     coverage = expertCoverage(model.moe.experts, model.moe.expertsPerToken, B);
-    weightsReadBytes =
-      derived.wNonexpertBytes / sf.weightNonExpert +
+    transformerWeightsReadBytes =
+      transformerNonExpertBytes / sf.weightNonExpert +
       (coverage * derived.wExpertBytes) / sf.weightExpert;
   } else {
-    weightsReadBytes = derived.wBytesTotal / sf.weightNonExpert;
+    transformerWeightsReadBytes = (derived.wBytesTotal - ngramBytes) / sf.weightNonExpert;
   }
 
-  if (model.ngramLookupParamsPerToken !== undefined) {
-    const bytesPerParam = BYTES_PER_PARAM[inp.weightQuant];
-    const tableBytes = model.ngramParamsB! * 1e9 * bytesPerParam;
-    const lookupBytes = Math.min(tableBytes, B * model.ngramLookupParamsPerToken * bytesPerParam);
-    weightsReadBytes += (lookupBytes - tableBytes) / sf.weightNonExpert;
-  }
+  const ngramReadBytes = model.ngramLookupParamsPerToken !== undefined
+    ? Math.min(ngramBytes, B * model.ngramLookupParamsPerToken * bytesPerParam) / sf.weightNonExpert
+    : ngramBytes / sf.weightNonExpert;
+  const weightsReadBytes = transformerWeightsReadBytes * derived.weightReadMultiplier + ngramReadBytes;
 
   const kvReadBytes = derived.kv.readBytesPerGpu(sHistory, layout) * B;
   const bytesPerStep = weightsReadBytes + kvReadBytes;
@@ -178,7 +180,7 @@ export function decodeStepTime(inp: PhaseInput, sHistoryOverride?: number): Deco
 
   // Same full-TP reductions as prefill, with one token per sequence.
   const msgBytes = B * model.hiddenSize * B_ACT;
-  const reductionMs = model.layers * ringAllreduceMs(msgBytes, layout.tp, comm);
+  const reductionMs = derived.effectiveLayers * ringAllreduceMs(msgBytes, layout.tp, comm);
   const tTpMs = model.type === 'moe' ? reductionMs : 2 * reductionMs;
   const tEpMs = model.type === 'moe' ? reductionMs : 0;
 

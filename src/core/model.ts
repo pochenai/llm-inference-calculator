@@ -8,6 +8,59 @@ function indexScanPositions(positions: number, indexers: number, limited = 0, li
   return (indexers - limited) * positions + limited * Math.min(positions, limit);
 }
 
+interface ResolvedLoop {
+  loopLayers: number;
+  cycles: number;
+  extraCycles: number;
+  effectiveLayers: number;
+  weightReadMultiplier: number;
+  reuseKv: boolean;
+  loopSwaWindow: number;
+}
+
+function resolveLoop(model: ModelSpec): ResolvedLoop | undefined {
+  const loop = model.loop;
+  if (!loop) return undefined;
+  const invalid = (reason: string): never => {
+    throw new CalcError('invalid-model-approximation', `Model '${model.id}': ${reason}`);
+  };
+  if (model.kvSharing || model.kvApproximation || model.ced) {
+    invalid('loop cannot be combined with kvSharing, kvApproximation, or ced');
+  }
+  if (!Number.isInteger(loop.loopLayers) || loop.loopLayers <= 0 || loop.loopLayers > model.layers) {
+    invalid(`loopLayers must be an integer in [1, ${model.layers}] (got ${loop.loopLayers})`);
+  }
+  if (!Number.isInteger(loop.cycles) || loop.cycles < 2) {
+    invalid(`loop cycles must be an integer >= 2 (got ${loop.cycles})`);
+  }
+  const weightFraction = loop.loopWeightFraction ?? (loop.loopLayers / model.layers);
+  if (!Number.isFinite(weightFraction) || weightFraction <= 0 || weightFraction > 1) {
+    invalid(`loopWeightFraction must be in (0, 1] (got ${weightFraction})`);
+  }
+  if (loop.reuseKv !== undefined && typeof loop.reuseKv !== 'boolean') {
+    invalid('loop reuseKv must be a boolean');
+  }
+  const reuseKv = loop.reuseKv ?? false;
+  if (loop.loopSwaWindow !== undefined) {
+    if (!Number.isInteger(loop.loopSwaWindow) || loop.loopSwaWindow <= 0) {
+      invalid(`loopSwaWindow must be a positive integer (got ${loop.loopSwaWindow})`);
+    }
+    if (!reuseKv) {
+      invalid('loopSwaWindow requires reuseKv=true');
+    }
+  }
+  const extraCycles = loop.cycles - 1;
+  return {
+    loopLayers: loop.loopLayers,
+    cycles: loop.cycles,
+    extraCycles,
+    effectiveLayers: model.layers + extraCycles * loop.loopLayers,
+    weightReadMultiplier: 1 + extraCycles * weightFraction,
+    reuseKv,
+    loopSwaWindow: loop.loopSwaWindow ?? 0,
+  };
+}
+
 export interface KvGeometry {
   // Unique-owner bytes per position; static profiles expose only their growing slope.
   bytesPerToken: number;
@@ -22,6 +75,10 @@ export interface KvGeometry {
   fullAttentionLayers: number;
   globalLayers: number;
   localLayers: number;
+  effectiveGlobalLayers: number;
+  effectiveLocalLayers: number;
+  loopSwaLayers: number;
+  loopSwaWindow: number;
   linearLayers: number;
   ssmLayers: number;
   slidingWindow: number; // 0 when none
@@ -66,9 +123,15 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
   const globalElems = gKvHeads * gHeadDim;
   const localElems = model.kvHeads * model.headDim;
 
+  const loopInfo = resolveLoop(model);
+  let effectiveGlobalLayers = globalLayers;
+  let effectiveLocalLayers = localLayers;
+  let loopSwaLayers = 0;
+  let loopSwaWindow = 0;
+
   let bytesPerToken = 2 * bKv * compress * (globalLayers * globalElems + localLayers * localElems);
 
-  const readBytes = (seqLen: number): number => {
+  let readBytes = (seqLen: number): number => {
     if (seqLen < 0) {
       throw new CalcError(
         'negative-seqlen',
@@ -83,6 +146,68 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
   };
 
   let totalBytes = readBytes;
+  if (loopInfo && model.loop) {
+    const invalid = (reason: string): never => {
+      throw new CalcError('invalid-model-approximation', `Model '${model.id}': ${reason}`);
+    };
+    const defaultLoopGlobal = globalLayers === model.layers
+      ? loopInfo.loopLayers
+      : Math.round(globalLayers * loopInfo.loopLayers / model.layers);
+    const defaultLoopLocal = localLayers === model.layers
+      ? loopInfo.loopLayers
+      : Math.round(localLayers * loopInfo.loopLayers / model.layers);
+    const loopGlobal = model.loop.loopGlobalLayers ?? defaultLoopGlobal;
+    const loopLocal = model.loop.loopLocalLayers ?? Math.min(defaultLoopLocal, loopInfo.loopLayers - loopGlobal);
+    if (!Number.isInteger(loopGlobal) || loopGlobal < 0 || loopGlobal > globalLayers ||
+        !Number.isInteger(loopLocal) || loopLocal < 0 || loopLocal > localLayers ||
+        loopGlobal + loopLocal > loopInfo.loopLayers) {
+      invalid(
+        `loop attention counts (global=${loopGlobal}, local=${loopLocal}) ` +
+        `must fit within loopLayers=${loopInfo.loopLayers} and model attention layers ` +
+        `(global=${globalLayers}, local=${localLayers})`,
+      );
+    }
+    if (loopInfo.loopSwaWindow > 0 && loopGlobal <= 0) {
+      invalid('loopSwaWindow requires at least one global attention layer in the loop block');
+    }
+    const extraGlobal = loopInfo.extraCycles * loopGlobal;
+    const extraLocal = loopInfo.extraCycles * loopLocal;
+    effectiveGlobalLayers = globalLayers + extraGlobal;
+    effectiveLocalLayers = localLayers + extraLocal;
+    loopSwaLayers = loopInfo.loopSwaWindow > 0 ? extraGlobal : 0;
+    loopSwaWindow = loopInfo.loopSwaWindow;
+
+    const storedGlobal = loopInfo.reuseKv ? globalLayers : effectiveGlobalLayers;
+    const storedLocal = loopInfo.reuseKv ? localLayers : effectiveLocalLayers;
+    bytesPerToken = 2 * bKv * compress * (storedGlobal * globalElems + storedLocal * localElems);
+
+    const checkSeqLen = (seqLen: number) => {
+      if (seqLen < 0) {
+        throw new CalcError(
+          'negative-seqlen',
+          `totalBytes called with negative seqLen=${seqLen}. ` +
+            `Sequence length must be non-negative; this is a caller bug.`,
+        );
+      }
+    };
+    totalBytes = (seqLen: number): number => {
+      checkSeqLen(seqLen);
+      const s = seqLen;
+      const globalPart = storedGlobal * globalElems * s;
+      const localPart = storedLocal * localElems * Math.min(s, window);
+      const swaPart = loopSwaLayers * globalElems * Math.min(s, loopSwaWindow);
+      return 2 * bKv * compress * (globalPart + localPart + swaPart);
+    };
+    readBytes = (seqLen: number): number => {
+      checkSeqLen(seqLen);
+      const s = seqLen;
+      const globalPart = effectiveGlobalLayers * globalElems * s;
+      const localPart = effectiveLocalLayers * localElems * Math.min(s, window);
+      const swaPart = loopSwaLayers * globalElems * Math.min(s, loopSwaWindow);
+      return 2 * bKv * compress * (globalPart + localPart + swaPart);
+    };
+  }
+
   let bytesPerGpu = (s: number, layout: ParallelLayout) => totalBytes(s) / (layout.tp * layout.pp);
   let readBytesPerGpu = (s: number, layout: ParallelLayout) => readBytes(s) / (layout.tp * layout.pp);
   const sharing = model.kvSharing;
@@ -213,6 +338,10 @@ export function buildKvGeometry(model: ModelSpec, bKv: number): KvGeometry {
     fullAttentionLayers: globalLayers + localLayers,
     globalLayers,
     localLayers,
+    effectiveGlobalLayers,
+    effectiveLocalLayers,
+    loopSwaLayers,
+    loopSwaWindow,
     linearLayers,
     ssmLayers,
     slidingWindow: window,
@@ -269,10 +398,11 @@ export function attentionQuadFlops(
     return 4 * qDim * (windowPositions + mainPositions) +
       2 * (approx.indexHeads ?? 0) * approx.indexDim * indexPositions;
   }
-  const globalPart = kv.globalLayers * n * n;
+  const globalPart = kv.effectiveGlobalLayers * n * n;
   const localPart =
-    kv.localLayers * n * (kv.slidingWindow > 0 ? Math.min(n, kv.slidingWindow) : n);
-  return 4 * qDim * (globalPart + localPart);
+    kv.effectiveLocalLayers * n * (kv.slidingWindow > 0 ? Math.min(n, kv.slidingWindow) : n);
+  const loopSwaPart = kv.loopSwaLayers * n * Math.min(n, kv.loopSwaWindow);
+  return 4 * qDim * (globalPart + localPart + loopSwaPart);
 }
 
 // Non-expert params of a MoE model (weights not sharded by EP, i.e. attention,
@@ -303,12 +433,14 @@ export function nonExpertParamsB(model: ModelSpec): number {
 
 export interface DerivedConstants {
   totalParams: number; // raw param count (MoE: all experts + n-gram)
-  activeParams: number; // active per token (excludes n-gram)
+  activeParams: number; // effective active per token (includes loop passes, excludes n-gram)
   nonExpertParams: number; // not sharded by EP (includes n-gram)
   expertParams: number; // routed experts, sharded by EP
   wBytesTotal: number;
   wNonexpertBytes: number;
   wExpertBytes: number;
+  effectiveLayers: number; // executed layer passes per token (equals layers when not looped)
+  weightReadMultiplier: number; // transformer weight-read & FLOP multiplier across loop passes
   flopsPerToken: number;
   kv: KvGeometry;
   qHeads: number; // number of query heads
@@ -325,13 +457,16 @@ export function deriveConstants(
        !Number.isFinite(model.ngramParamsB) || !(model.ngramParamsB! > 0))) {
     throw new CalcError('invalid-model-approximation', 'N-gram lookups require positive row elements and resident table size');
   }
+  const loopInfo = resolveLoop(model);
+  const effectiveLayers = loopInfo?.effectiveLayers ?? model.layers;
+  const weightReadMultiplier = loopInfo?.weightReadMultiplier ?? 1;
   const bW = BYTES_PER_PARAM[weightQuant];
   const bKv = BYTES_PER_PARAM[kvQuant];
 
   const ngramParams = (model.ngramParamsB ?? 0) * 1e9;
   const transformerParams = model.paramsB * 1e9;
   const totalParams = transformerParams + ngramParams;
-  const activeParams = (model.moe?.activeParamsB ?? model.paramsB) * 1e9;
+  const activeParams = (model.moe?.activeParamsB ?? model.paramsB) * 1e9 * weightReadMultiplier;
   const transformerNonExpert = nonExpertParamsB(model) * 1e9;
   const nonExpertParams = transformerNonExpert + ngramParams;
   const expertParams = transformerParams - transformerNonExpert;
@@ -344,6 +479,8 @@ export function deriveConstants(
     wBytesTotal: totalParams * bW,
     wNonexpertBytes: nonExpertParams * bW,
     wExpertBytes: expertParams * bW,
+    effectiveLayers,
+    weightReadMultiplier,
     flopsPerToken: 2 * activeParams,
     kv: buildKvGeometry(model, bKv),
     qHeads: qHeadsOf(model),

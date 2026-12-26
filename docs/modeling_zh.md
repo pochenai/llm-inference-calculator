@@ -288,6 +288,20 @@ PD 传输量暂按唯一逻辑缓存计算，不包含目标 TP/PP 内部分发�
 Sparse indexer 缓冲与引擎调度仍未模拟；V4.1 采用下文的静态近似。
 
 
+### Loop Transformer 循环层建模（`ModelSpec.loop`）
+
+循环深度架构（如 GLM-5.4、NVIDIA Nemotron-Labs Dory 2.0）对部分物理层重复执行多轮而不增加显存中的权重副本。`ModelSpec.loop` 将物理驻留容量与多轮执行开销解耦：
+
+```
+effectiveLayers      = layers + (cycles - 1) * loopLayers
+weightReadMultiplier = 1 + (cycles - 1) * loopWeightFraction   # 默认 loopLayers / layers
+```
+
+- **显存权重（VRAM）**：仅保留物理参数量 `paramsB`（`wBytesTotal`），不受循环次数 `cycles` 膨胀。MoE 的 `nonExpertParamsB` 按单遍物理 `paramsB` 与 `activeParamsB` 求解，避免反推失真。
+- **Prefill 算力与 Decode 权重读取**：Transformer 线性 FLOPs（`flopsPerToken`）以及 Decode 阶段的 Transformer 权重 HBM 读取（含 Dense 与 MoE 的 `nonExpert + coverage(B) * expert`）均乘以 `weightReadMultiplier`，反映循环块权重远超 L2 Cache、每轮必须从 HBM 重读的物理约束。
+- **通信开销**：Prefill 与 Decode 的 TP/EP all-reduce 次数按 `effectiveLayers` 计算。
+- **KV Cache**：当 `reuseKv=true`（如 GLM-5.4 跨轮 KV 复用、Dory 2.0 Last-Loop KV Caching）时，增长型 KV 存储容量保持单遍物理层数（如配置了 `loopSwaWindow`，额外计入重复轮次的局部滑窗容量，如 GLM-5.4 的 128 token），而 Decode KV 读取和 Prefill 注意力二次项 FLOPs 按全部执行轮次累计；`reuseKv=false` 时每轮独立分配 KV 容量。
+
 ### DeepSeek V4.1：共享 latent 缓存
 
 V4.1/1017 采用 `src/data/models/approximations.ts` 的 `kvApproximation`。

@@ -2,6 +2,7 @@
 import type { ModelSpec } from '../../core/types';
 
 export const MODELS_6B: Record<string, ModelSpec> = {
+  nemotron_dory_2_4b: { "id": "nemotron_dory_2_4b", "name": "Nemotron Labs Dory 2.0 4B (Loop 52→124L, 4-pass)", "type": "dense", "paramsB": 4.116202816, "layers": 52, "hiddenSize": 3072, "kvHeads": 8, "headDim": 128, "qHeads": 24, "maxCtx": 262144, "linearAttentionLayers": 46, "loop": { "loopLayers": 24, "cycles": 4, "loopGlobalLayers": 3, "loopLocalLayers": 0, "reuseKv": true }, "hf": "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16" },
   nanbeige4_2_3b: {"id": "nanbeige4_2_3b", "name": "Nanbeige4.2-3B", "type": "dense", "paramsB": 4.169800704, "layers": 22, "hiddenSize": 3072, "kvHeads": 8, "headDim": 128, "qHeads": 48, "maxCtx": 262144, "hf": "https://huggingface.co/Nanbeige/Nanbeige4.2-3B"},
   granite4_2_3b: {"id": "granite4_2_3b", "name": "granite-4.2-3b", "type": "dense", "paramsB": 3.6597376, "layers": 40, "hiddenSize": 2560, "kvHeads": 8, "headDim": 64, "qHeads": 40, "maxCtx": 131072, "hf": "https://huggingface.co/ibm-granite/granite-4.2-3b"},
   nemotron_dory_4b: {"id": "nemotron_dory_4b", "name": "Nemotron Labs Dory 1.0 4B (loop compute approx.)", "type": "dense", "paramsB": 4, "layers": 72, "hiddenSize": 2560, "kvHeads": 4, "headDim": 256, "qHeads": 16, "maxCtx": 262144, "linearAttentionLayers": 36, "localLayers": 27, "slidingWindow": 1024, "hf": "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-BF16"},
