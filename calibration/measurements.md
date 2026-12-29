@@ -196,6 +196,24 @@ This source uniquely covers **H100 / H200 / B200 with both FP8 and FP4** on the 
 
 Note: Source reports per-GPU tok/s; values above are cluster totals (× 8). Benchmark appears prefill-dominated (prefillRatio ≈ 1), which explains the very high throughput ratios when compared against the single-batch model.
 
+#### Current cloud GPU rental prices
+
+The `$/hr` and `$/M tokens` figures above are the ones that source reported for its own benchmark. For current rental prices, [Lantern Works](https://thelanternworks.com) publishes cloud GPU rental prices as a public JSON feed, [gpu-prices.json](https://thelanternworks.com/api/v1/gpu-prices.json). It covers GPUs in this calculator's catalog, including H100, H200, B200, B300, A100, L40S, RTX 4090, RTX 5090 and RTX PRO 6000. Prices are refreshed regularly, with each price's age shown, and each row links to the vendor's own pricing page. Prices are per GPU-hour and exclude storage, egress and taxes unless a vendor's page states them.
+
+Agents can query the same data over MCP, with no API key:
+
+- Hosted endpoint: `https://lantern-works-mcp.lantern-works.workers.dev/mcp`
+- Local package (read-only): `uvx lantern-works-deals-mcp`
+- Setup for each client: <https://thelanternworks.com/install/>
+
+For the cost of one job rather than the hourly rate:
+
+```text
+estimate_job_cost(gpu_family="H100", job_hours=8)
+```
+
+To compare hourly rates for one GPU, use `compare_gpu_prices(gpu="H100")`. "Cheapest" means cheapest among tracked providers. This is an optional reference; the calculator does not use it.
+
 ### 4.3 Other Third-Party Sources [THR]
 
 - [dlewis.io: Llama 3.3 70B, 4×H100, NIM/TRT-LLM, bf16](https://dlewis.io/evaluating-llama-33-70b-inference-h100-a100/):
