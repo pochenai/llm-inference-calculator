@@ -128,8 +128,6 @@ Outputs **ideal values** by default (all efficiencies = 1), representing theoret
 
 The UI advanced panel provides one-click switching between "ideal" and "calibrated" presets; each parameter can be manually overridden. Publicly available measurement data is collected in the [`calibration/`](calibration/) directory.
 
-One benchmark source in that archive also reports `$/hr` and `$/M tokens`; see [Current cloud GPU rental prices](calibration/measurements.md#current-cloud-gpu-rental-prices) for where to look up current rental prices.
-
 ---
 
 ## Comparison

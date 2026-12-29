@@ -128,8 +128,6 @@ npm run dev  # → http://localhost:5173
 
 UI 高级面板提供「理想值 / 校准值」一键切换，各参数可手动覆盖。公开实测数据收集在 [`calibration/`](calibration/) 目录。
 
-该归档中有一个基准来源同时给出了 `$/hr` 与 `$/M tokens`；如需查询当前的云 GPU 租用价格，见 [Current cloud GPU rental prices](calibration/measurements.md#current-cloud-gpu-rental-prices)。
-
 ---
 
 ## 对比
