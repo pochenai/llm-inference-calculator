@@ -74,6 +74,7 @@ Open your browser, select a model (e.g. Llama 3.1 70B), GPUs (e.g. 4×H100), qua
 
 ## 🔄 Updates
 
+- **2027-01-02**: Add River-1-Base (2.66T-A52.8B, released 2026-12-31): 46 SWA-2048 GQA + 16 NoPE projected-MLA layers, 1536-expert top-16 latent MoE, and a 235B resident Engram table with per-token row-lookup bandwidth modeling.
 - **2026-12-26**: Add native Loop Transformer modeling (`ModelSpec.loop`: separating physical VRAM weights from multi-pass FLOPs, decode HBM weight re-reads, TP/EP communication, cross-loop KV reuse, and pass-2 local windows); add GLM-5.4, Tencent Hy4 / Hy4-flash / Hy4.1-flash (with Engram lookup modeling), Mistral 5 Nano / Flash Preview, Meta Muse Glimmer 1.5 30B, NVIDIA Nemotron-Labs Cascade-3 30B-A3B & Dory 2.0 4B, inclusionAI Ling-3.3-flash (1M ctx), and Perplexity Hydra 1 Flash. MiniMax M4 weights are still not publicly released.
 - **2026-12-16**: Add DeepSeek V4.1 Flash 1214 with the existing V4.1 architecture and KV approximation.
 - **2026-12-13**: Complete the Thinking Machines open-weight catalog with Inkling, Inkling-Small, Inkling 2 Small, Inkling 2 Mini, Mini Base, and the variable-loop research model. Looped variants use fixed-pass approximations.

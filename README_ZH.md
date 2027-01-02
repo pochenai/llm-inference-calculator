@@ -74,6 +74,7 @@ npm run dev  # → http://localhost:5173
 
 ## 更新记录
 
+- **2027-01-02**：新增 River-1-Base（2.66T-A52.8B，2026-12-31 发布）：46 层 SWA-2048 GQA + 16 层 NoPE 投影 MLA、1536 专家 top-16 潜在 MoE，以及 235B 常驻 Engram 表（支持每 token 查表带宽建模）。
 - **2026-12-26**：核心引擎新增原生 Loop Transformer 建模（`ModelSpec.loop`，解耦物理显存权重与多轮循环算力、Decode 权重 HBM 重读、TP/EP 通信、跨轮 KV 复用及局部滑窗）；新增 GLM-5.4、腾讯混元 Hy4 / Hy4-flash / Hy4.1-flash（支持 Engram 查表带宽建模）、Mistral 5 Nano / Flash Preview、Meta Muse Glimmer 1.5 30B、NVIDIA Nemotron-Labs Cascade-3 30B-A3B 与 Dory 2.0 4B、inclusionAI Ling-3.3-flash（1M 上下文）及 Perplexity Hydra 1 Flash。MiniMax M4 权重仍未公开。
 - **2026-12-16**：新增 DeepSeek V4.1 Flash 1214，沿用 V4.1 架构和 KV 近似模型。
 - **2026-12-13**：补齐 Thinking Machines 开放权重目录，包括 Inkling、Inkling-Small、Inkling 2 Small、Inkling 2 Mini、Mini Base 和可变循环研究模型；循环结构按固定循环次数近似估算。

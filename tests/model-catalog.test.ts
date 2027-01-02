@@ -77,7 +77,7 @@ describe('verified model catalog', () => {
       'muse_glimmer_1_5_30b', 'hydra_1_flash', 'gemma4_12b', 'lfm3_1_7b',
       'minicpm5_2b', 'ling3_1_flash', 'ling3_3_flash', 'granite4_2_30b', 'hy3', 'hy4', 'hy4_flash', 'hy4_1_flash',
       'ernie5_5_flash', 'longcat2', 'beam_1_501b', 'nex_n2_5_mini', 'nanbeige4_3_33b', 'k_exaone2_750b',
-      'command_a_plus', 'solar_open2']) {
+      'command_a_plus', 'solar_open2', 'river_1_base']) {
       expect(ALL_MODELS[id], id).toBeDefined();
       expect(MODEL_SIZE_TIER.has(id), id).toBe(true);
     }
@@ -87,7 +87,7 @@ describe('verified model catalog', () => {
     const dec2026Ids = [
       'glm5_4', 'hy4', 'hy4_flash', 'hy4_1_flash', 'mistral_5_nano', 'mistral_5_flash',
       'muse_glimmer_1_5_30b', 'nemotron_cascade_3_30b', 'nemotron_dory_2_4b',
-      'ling3_3_flash', 'hydra_1_flash',
+      'ling3_3_flash', 'hydra_1_flash', 'river_1_base',
     ];
     for (const id of dec2026Ids) {
       const m = model(id);
@@ -132,6 +132,17 @@ describe('verified model catalog', () => {
     // Nemotron Cascade-3 & Dory 2.0 4B: 6 global attention layers each
     expect(deriveConstants(model('nemotron_cascade_3_30b'), 'bf16', 'bf16').kv.globalLayers).toBe(6);
     expect(deriveConstants(model('nemotron_dory_2_4b'), 'bf16', 'bf16').kv.globalLayers).toBe(6);
+
+    // River-1-Base: 2426.5B backbone + 235B resident Engram (7680-element row lookups),
+    // 46 SWA-2048 GQA (16 KV heads x 128) + 16 NoPE MLA global layers (512-element latent).
+    const river = deriveConstants(model('river_1_base'), 'bf16', 'fp8');
+    expect(river.wBytesTotal).toBe(2661.5e9 * 2);
+    expect(river.flopsPerToken).toBe(2 * 52.8e9);
+    expect(river.kv.globalLayers).toBe(16);
+    expect(river.kv.localLayers).toBe(46);
+    expect(river.kv.bytesPerToken).toBe(2 * (16 * 256 + 46 * 16 * 128));
+    expect(river.kv.totalBytes(4096)).toBe(16 * 512 * 4096 + 46 * 4096 * 2048);
+    expect(model('river_1_base').ngramLookupParamsPerToken).toBe(2 * 3 * 8 * 160);
   });
 
   it('uses nominal parameter counts rather than packed checkpoint sizes', () => {
